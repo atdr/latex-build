@@ -31,8 +31,12 @@ missing_files() {
       -e 's/.*Font \\?[^= ]+=\[([^]]+)\].* not loadable.*/\1/p' \
       -e 's/.*Font \\?[^= ]+=([^ :"[]+) .* not loadable: Metric.*/\1.tfm/p' \
       "$log" 2>/dev/null
-    sed -nE "s/^I couldn't open (style|database) file (.+)$/\2/p" \
-      ./*.blg 2>/dev/null | while IFS= read -r file; do
+    # BibTeX writes each .blg beside its .aux, which can be in a subdirectory
+    # (chapterbib's chapters/one.blg)
+    find . -name .git -prune -o -name '*.blg' -type f -print0 \
+      | xargs -0 -r sed -nE \
+        "s/^I couldn't open (style|database) file (.+)$/\2/p" 2>/dev/null \
+      | while IFS= read -r file; do
         [ -e "$file" ] || echo "$file"
       done
   } | sort -u
