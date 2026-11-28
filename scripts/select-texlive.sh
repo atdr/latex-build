@@ -27,8 +27,12 @@ delay="${PROBE_DELAY:-5}"
 probe() {
   local code wait="$delay" i
   for ((i = 1; i <= attempts; i++)); do
-    code=$(curl -s -o /dev/null -IL --max-time 30 -w '%{http_code}' "$1") \
-      || true
+    # curl can print a status and still fail (headers cut off, a timeout),
+    # so only a probe that completed counts as found or absent
+    if ! code=$(curl -s -o /dev/null -IL --max-time 30 -w '%{http_code}' \
+      "$1"); then
+      code="${code:-000} (curl failed)"
+    fi
     case "$code" in
       200) echo found; return ;;
       404) echo absent; return ;;
