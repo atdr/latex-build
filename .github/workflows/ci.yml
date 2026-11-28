@@ -54,39 +54,62 @@ jobs:
       artifact_suffix: >-
         -${{ matrix.document.name }}-${{ matrix.texlive_version }}
 
-  # Lint and log warnings on a document known to have some; the check job
-  # fails unless both kinds were reported
-  warnings:
-    strategy:
-      fail-fast: false
-      matrix:
-        texlive_version: ["2016", latest]
+  # Lint and log warnings on a document known to have some. Two named calls
+  # rather than a matrix, since a matrix job has one set of outputs and the
+  # last leg to finish would overwrite the other's count.
+  warnings-2016:
     uses: ./.github/workflows/build.yml
     permissions:
       contents: write
     with:
       root_file: tests/warnings/main.tex
       engine: -pdf
-      texlive_version: ${{ matrix.texlive_version }}
+      texlive_version: "2016"
       package_list: tests/warnings/texlive-packages.txt
       commit_package_list: false
       publish_release: false
       lint: true
       annotate_warnings: true
-      artifact_suffix: -warnings-${{ matrix.texlive_version }}
+      artifact_suffix: -warnings-2016
 
+  warnings-latest:
+    uses: ./.github/workflows/build.yml
+    permissions:
+      contents: write
+    with:
+      root_file: tests/warnings/main.tex
+      engine: -pdf
+      texlive_version: "latest"
+      package_list: tests/warnings/texlive-packages.txt
+      commit_package_list: false
+      publish_release: false
+      lint: true
+      annotate_warnings: true
+      artifact_suffix: -warnings-latest
+
+  # build.yml reports only the total, so each version must report at least
+  # one undefined reference, one overfull box and one chktex finding
   check_warnings:
-    needs: warnings
+    needs: [warnings-2016, warnings-latest]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Check that warnings were reported
+      - name: Check that warnings were reported on each version
         env:
-          WARNINGS: ${{ needs.warnings.outputs.warnings }}
-        # An undefined reference, an overfull box and a chktex finding
+          WARNINGS_2016: ${{ needs.warnings-2016.outputs.warnings }}
+          WARNINGS_LATEST: ${{ needs.warnings-latest.outputs.warnings }}
         run: |
-          echo "Reported $WARNINGS warning(s)"
-          [ "${WARNINGS:-0}" -ge 3 ]
+          status=0
+          for version in 2016 latest; do
+            var="WARNINGS_${version^^}"
+            count="${!var}"
+            echo "TeX Live $version reported ${count:-0} warning(s)"
+            if [ "${count:-0}" -lt 3 ]; then
+              echo "::error::TeX Live $version reported ${count:-0} of 3"
+              status=1
+            fi
+          done
+          exit "$status"
 
   # tests/format is deliberately not formatted, so the check must fail on it
   format_fails:
@@ -130,7 +153,13 @@ jobs:
     # Not always(): a run superseded by a newer one is cancelled, and its gate
     # would report a failure on the same commit the newer run is checking.
     if: ${{ !cancelled() }}
-    needs: [build, warnings, check_warnings, format_fails, version-override]
+    needs:
+      - build
+      - warnings-2016
+      - warnings-latest
+      - check_warnings
+      - format_fails
+      - version-override
     timeout-minutes: 5
     runs-on: ubuntu-latest
     steps:
