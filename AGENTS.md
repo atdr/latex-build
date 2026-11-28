@@ -20,7 +20,8 @@ A reusable GitHub Actions workflow that compiles a repository's LaTeX document t
 | `tests/`                               | Test documents, one per failure mode seen in real projects; `tests/format` is deliberately not formatted                                                         |
 | `.github/workflows/ci.yml`             | Builds every test document on TeX Live 2016 and latest, ending in the `ci gate` check                                                                            |
 | `.github/workflows/release-please.yml` | Release PRs, tags and the changelog                                                                                                                              |
-| `.github/workflows/checks.yml`         | markdownlint, mdformat and atdr's conventions check, from atdr/github-boilerplate                                                                                |
+| `.github/workflows/checks.yml`         | markdownlint, mdformat and atdr's conventions check, from atdr/github-boilerplate; plus shellcheck on `scripts/` and actionlint on the workflows                 |
+| `.github/actionlint.yaml`              | actionlint config: ignores `job.workflow_sha` in `build.yml`, which actionlint does not know yet. Drop it once a release does                                    |
 | `.github/workflows/pull-request.yml`   | Conventional Commit types for each commit and the PR title, from atdr/github-boilerplate                                                                         |
 
 ## How callers use it
@@ -93,7 +94,7 @@ The list is rewritten from scratch, so unused packages are dropped as well as mi
 
 ## Conventions
 
-- **Git workflow:** GitHub Flow. Branch off `main`, open a PR, merge once the gates pass. The `main` ruleset requires `ci gate`, `checks gate` (markdownlint, mdformat and atdr's conventions check) and `pull-request gate` (Conventional Commit types for each commit and the PR title). `checks.yml` and `pull-request.yml` come from [atdr/github-boilerplate](https://github.com/atdr/github-boilerplate), pinned by tag.
+- **Git workflow:** GitHub Flow. Branch off `main`, open a PR, merge once the gates pass. The `main` ruleset requires `ci gate`, `checks gate` (markdownlint, mdformat, atdr's conventions check, shellcheck and actionlint) and `pull-request gate` (Conventional Commit types for each commit and the PR title). `checks.yml` and `pull-request.yml` come from [atdr/github-boilerplate](https://github.com/atdr/github-boilerplate), pinned by tag.
 - **Line length:** code (YAML, shell) wraps at 80 columns. Markdown is not hard-wrapped: one line per paragraph or list item. mdformat pads tables (`wrap = "keep"` in `.mdformat.toml`), and markdownlint's line length rule is off for the same reason.
 - **Commits and PR titles:** [Conventional Commits](https://www.conventionalcommits.org/). They are the changelog: `fix:` for a build behaviour fix, `feat:` for a new input or capability, `docs:`, `ci:` and `test:` for changes callers do not see. The workflow's own list commits in callers use `chore: update TeX Live package list`.
 
