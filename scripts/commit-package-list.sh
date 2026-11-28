@@ -13,7 +13,13 @@
 #     branch instead, with a link to open the pull request.
 set -euo pipefail
 
-git add "$PACKAGE_LIST"
+warn() { echo "::warning title=Package list not committed::$1"; }
+
+# git add refuses a path that .gitignore covers
+if ! git add "$PACKAGE_LIST"; then
+  warn "Could not add ${PACKAGE_LIST} to a commit; a .gitignore rule probably covers it."
+  exit 0
+fi
 git diff --cached --quiet && exit 0
 bot='github-actions[bot]'
 git config user.name "$bot"
@@ -21,8 +27,6 @@ git config user.email "41898282+$bot@users.noreply.github.com"
 git commit --quiet -m "chore: update TeX Live package list"
 
 remote="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
-warn() { echo "::warning title=Package list not committed::$1"; }
-
 err="$RUNNER_TEMP/package-list-push.err"
 push() {
   git push "$remote" "$1" 2> "$err" && return 0
