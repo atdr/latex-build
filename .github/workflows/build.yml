@@ -144,7 +144,7 @@ jobs:
 
     steps:
       - name: Set up Git repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # Keep the token away from the build; only publishing uses it
           persist-credentials: false
@@ -180,7 +180,7 @@ jobs:
         run: '"$LATEX_BUILD/scripts/select-texlive.sh"'
       - name: Install TeX Live
         if: ${{ !steps.check.outputs.update_packages }}
-        uses: zauguin/install-texlive@v4
+        uses: zauguin/install-texlive@fa045554710d6b4e26d4fe1bb398e2f8cf21ce95 # v4.5.1
         with:
           package_file: ${{ inputs.package_list }}
           texlive_version: ${{ steps.texlive.outputs.version }}
@@ -231,14 +231,14 @@ jobs:
         if: >-
           ${{ steps.compile.outcome == 'success' && (!inputs.publish_release
           || github.ref_name != github.event.repository.default_branch) }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: pdf${{ inputs.artifact_suffix }}
           path: ${{ env.PDF }}
           if-no-files-found: error
       - name: Upload logs
         if: ${{ failure() || steps.compile.outputs.compiled_with_errors }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: run-log${{ inputs.artifact_suffix }}
           path: "*.log"
@@ -267,7 +267,7 @@ jobs:
 
     steps:
       - name: Set up Git repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # Keep the token away from the builds; only committing and
           # publishing use it
@@ -308,7 +308,7 @@ jobs:
         id: texlive
         run: '"$LATEX_BUILD/scripts/select-texlive.sh"'
       - name: Install TeX Live
-        uses: zauguin/install-texlive@v4
+        uses: zauguin/install-texlive@fa045554710d6b4e26d4fe1bb398e2f8cf21ce95 # v4.5.1
         with:
           package_file: ${{ inputs.package_list }}
           texlive_version: ${{ steps.texlive.outputs.version }}
@@ -359,14 +359,14 @@ jobs:
         if: >-
           ${{ !inputs.publish_release
           || github.ref_name != github.event.repository.default_branch }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: pdf${{ inputs.artifact_suffix }}
           path: ${{ env.PDF }}
           if-no-files-found: error
       - name: Upload logs
         if: ${{ failure() || steps.compile.outputs.compiled_with_errors }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: run-log${{ inputs.artifact_suffix }}
           path: "*.log"
@@ -387,7 +387,7 @@ jobs:
 
     steps:
       - name: Set up Git repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Fetch build scripts
