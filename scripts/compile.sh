@@ -12,8 +12,10 @@ set -uo pipefail
 log="$(basename "$ROOT_FILE" .tex).log"
 pdf="$(basename "$ROOT_FILE" .tex).pdf"
 summary="${GITHUB_STEP_SUMMARY:-/dev/null}"
-# Stop TeX wrapping log lines at 79 characters, so each error is on one line
-export max_print_line=100000
+# Stop TeX wrapping log lines at 79 characters, so each error is on one line.
+# BibTeX reads it too, and refuses to run at all ("3 is a bad bad") from its
+# buffer size, 20000, upwards.
+export max_print_line=10000
 
 # Files TeX reported as missing in the log (a font name without an extension
 # comes from XeTeX/LuaTeX, which look fonts up by name)
