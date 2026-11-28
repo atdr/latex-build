@@ -10,6 +10,10 @@ set -uo pipefail
 # The release that callers' pre-commit hooks should pin too; TEX_FMT_VERSION
 # overrides it
 version="${TEX_FMT_VERSION:-0.5.7}"
+# SHA-256 of that default release's tex-fmt-x86_64-linux.tar.gz. Update it
+# together with the version: sha256sum the asset from the release page.
+default_version=0.5.7
+default_sha256=d0e30b9b811fdc1e66a9328d5c95e9d8e585019288ca39c07f643e0796bcc4a3
 dir=$(dirname "$ROOT_FILE")
 summary="${GITHUB_STEP_SUMMARY:-/dev/null}"
 
@@ -17,9 +21,22 @@ if ! command -v tex-fmt > /dev/null; then
   bin="${RUNNER_TEMP:-/tmp}/tex-fmt"
   mkdir -p "$bin"
   url="https://github.com/WGUNDERWOOD/tex-fmt/releases/download"
-  curl -sSfL "$url/v$version/tex-fmt-x86_64-linux.tar.gz" \
-    | tar xz -C "$bin" || {
+  tarball="$bin/tex-fmt.tar.gz"
+  curl -sSfL -o "$tarball" "$url/v$version/tex-fmt-x86_64-linux.tar.gz" || {
     echo "::error::Could not download tex-fmt $version"
+    exit 1
+  }
+  if [ "$version" = "$default_version" ]; then
+    echo "$default_sha256  $tarball" | sha256sum -c --quiet - || {
+      echo "::error::tex-fmt $version does not match its recorded SHA-256"
+      exit 1
+    }
+  else
+    echo "::notice::tex-fmt $version is not the default $default_version," \
+      "so its download is not verified against a SHA-256"
+  fi
+  tar xzf "$tarball" -C "$bin" || {
+    echo "::error::Could not unpack tex-fmt $version"
     exit 1
   }
   export PATH="$bin:$PATH"
