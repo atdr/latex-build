@@ -7,6 +7,14 @@ set -uo pipefail
 list=${PACKAGE_LIST:-texlive-packages.txt}
 pdf="$(basename "$ROOT_FILE" .tex).pdf"
 
+# Scratch files go outside the caller's checkout, where one of theirs could
+# share a name; the trap removes them however the script ends
+scratch=$(mktemp -d) || {
+  echo "::error::Could not create a scratch directory."
+  exit 1
+}
+trap 'rm -rf "$scratch"' EXIT
+
 "$(dirname "$0")/setup-fonts.sh"
 
 # Compile once untraced, so that building any missing format (which reads
@@ -18,10 +26,12 @@ latexmk -C "$ROOT_FILE" > /dev/null 2>&1
 # load, which latexmk's .fls record of TeX's own reads omits. -f carries on
 # past errors, as Overleaf does (see compile.sh).
 KPATHSEA_DEBUG=32 latexmk "$ENGINE" -f -recorder -file-line-error \
-  -interaction=nonstopmode "$ROOT_FILE" > latexmk.out 2> kpathsea.log
+  -interaction=nonstopmode "$ROOT_FILE" > "$scratch/latexmk.out" \
+  2> "$scratch/kpathsea.log"
 status=$?
 # Show the build output without the kpathsea debug lines
-cat latexmk.out; grep -v '^kdebug:' kpathsea.log >&2 || true
+cat "$scratch/latexmk.out"
+grep -v '^kdebug:' "$scratch/kpathsea.log" >&2 || true
 # Errors that still left a PDF are tolerated, as in compile.sh; the list is
 # still complete, since everything the build read is recorded
 if [ $status -ne 0 ] && [ ! -f "$pdf" ]; then
@@ -35,17 +45,18 @@ fls="$(basename "$ROOT_FILE" .tex).fls"
 {
   # Files read from the TeX Live tree, relative to its root
   sed -n "s|^INPUT $root/||p" "$fls"
-  grep -o "$root/[^ ]*" kpathsea.log | cut -c $((${#root} + 2))- || true
+  grep -o "$root/[^ ]*" "$scratch/kpathsea.log" \
+    | cut -c $((${#root} + 2))- || true
   # Formats, which TeX Live builds at install time rather than shipping
-  { cat "$fls"; tr ' ' '\n' < kpathsea.log; } \
+  { cat "$fls"; tr ' ' '\n' < "$scratch/kpathsea.log"; } \
     | sed -nE 's|^(INPUT )?/.*/([^/]+)\.fmt$|format \2|p'
   # Programs latexmk ran (rule names such as xelatex, "biber main"), and
   # latexmk itself. latexmk prints its messages to stderr, with or without a
   # "Latexmk: " prefix depending on its version.
-  cat latexmk.out kpathsea.log | sed -nE \
+  cat "$scratch/latexmk.out" "$scratch/kpathsea.log" | sed -nE \
     "s/^(Latexmk: )?Run number [0-9]+ of rule '([^ ']+).*/bin\/$arch\/\2/p"
   echo "bin/$arch/latexmk"
-} | sort -u > used.txt
+} | sort -u > "$scratch/used.txt"
 
 # Owner of each file, binary (package.arch counts as package) and format
 awk '
@@ -61,11 +72,11 @@ awk '
   }
   /^[^ ]/ { files = 0 }
   files && /^ / { print $1 "\t" pkg }
-' "$root/tlpkg/texlive.tlpdb" > owners.txt
+' "$root/tlpkg/texlive.tlpdb" > "$scratch/owners.txt"
 
 packages=$(
   awk -F'\t' 'NR == FNR { used[$0] = 1; next } ($1 in used) { print $2 }' \
-    used.txt owners.txt | sort -u
+    "$scratch/used.txt" "$scratch/owners.txt" | sort -u
 )
 
 {
@@ -80,5 +91,4 @@ packages=$(
   echo "$packages"
 } > "$list.new"
 mv "$list.new" "$list"
-rm used.txt owners.txt latexmk.out kpathsea.log
 cat "$list"
