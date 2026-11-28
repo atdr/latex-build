@@ -20,10 +20,10 @@ concurrency:
 
 jobs:
   markdown:
-    uses: atdr/github-boilerplate/.github/workflows/markdown.yml@v1.3.0
+    uses: atdr/github-boilerplate/.github/workflows/markdown.yml@93b4e6196434eb21d46bfcadda6ee9b4ba7f305a # v1.3.0
 
   conventions:
-    uses: atdr/github-boilerplate/.github/workflows/conventions.yml@v1.3.0
+    uses: atdr/github-boilerplate/.github/workflows/conventions.yml@93b4e6196434eb21d46bfcadda6ee9b4ba7f305a # v1.3.0
 
   shell:
     name: shell
@@ -33,7 +33,7 @@ jobs:
       SHELLCHECK_VERSION: v0.11.0
       SHELLCHECK_SHA256: 8c3be12b05d5c177a04c29e3c78ce89ac86f1595681cab149b65b97c4e227198
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Install shellcheck
@@ -61,7 +61,7 @@ jobs:
       SHELLCHECK_VERSION: v0.11.0
       SHELLCHECK_SHA256: 8c3be12b05d5c177a04c29e3c78ce89ac86f1595681cab149b65b97c4e227198
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       # actionlint runs the shellcheck on PATH over every run: block, so pin
