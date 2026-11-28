@@ -156,7 +156,8 @@ jobs:
             echo "::error::the retry did not restore $FONT"
             exit 1
           fi
-          if ! grep -q 'needed 2 attempts' install.log; then
+          # Whichever later attempt succeeds, the first must have failed
+          if ! grep -q 'failed (attempt 1 of' install.log; then
             echo "::error::the font came back without a retry"
             exit 1
           fi
