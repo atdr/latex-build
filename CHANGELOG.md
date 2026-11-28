@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.3.2](https://github.com/atdr/latex-build/compare/v1.3.1...v1.3.2) (2026-11-28)
+
+
+### Bug Fixes
+
+* bump the github-boilerplate group with 4 updates ([#50](https://github.com/atdr/latex-build/issues/50)) ([0bcd685](https://github.com/atdr/latex-build/commit/0bcd6856e4de048b462a22f722064b67ef8c2d18))
+* bump the github-boilerplate group with 4 updates ([#51](https://github.com/atdr/latex-build/issues/51)) ([e95055b](https://github.com/atdr/latex-build/commit/e95055bfdc175ee534035afa280aaade509fb815))
+* keep package listing scratch files out of the caller's checkout ([#54](https://github.com/atdr/latex-build/issues/54)) ([3fe411e](https://github.com/atdr/latex-build/commit/3fe411ec5816adbf1dadc967c104c91dcddc95f5))
+* publish the PDF when a missing file is not a TeX Live package ([#56](https://github.com/atdr/latex-build/issues/56)) ([13d3a12](https://github.com/atdr/latex-build/commit/13d3a123dddda5a3e82f1961d80163a0ecddc9f7))
+* regenerate the package list for missing fonts, styles and programs ([#57](https://github.com/atdr/latex-build/issues/57)) ([9fcbb94](https://github.com/atdr/latex-build/commit/9fcbb941e3ddd6af1439f1db5f1edc0cd5de98a3))
+* skip rungs setup when xdvipdfmx is not installed ([#53](https://github.com/atdr/latex-build/issues/53)) ([c4e8919](https://github.com/atdr/latex-build/commit/c4e8919d5f17469266363ba20412277ec0373e06)), closes [#33](https://github.com/atdr/latex-build/issues/33)
+
 ## [1.3.1](https://github.com/atdr/latex-build/compare/v1.3.0...v1.3.1) (2026-11-15)
 
 
