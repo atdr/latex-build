@@ -61,11 +61,11 @@ Each run has two jobs in sequence:
    - Otherwise it installs the listed packages (`zauguin/install-texlive`, cached per list and release), sets up fonts and compiles:
      - success: publishes the PDF;
      - a missing file that a TeX Live package provides: flags `update_packages`;
-     - any other failure with a PDF still produced (e.g. a BibTeX "no citations" error, an xdvipdfmx error, a LaTeX error that does not stop the PDF from being written): publishes the PDF anyway, as Overleaf would, with a warning on the release and the run;
+     - any other failure with a PDF still produced (e.g. a figure missing from the repository, a BibTeX "no citations" error, an xdvipdfmx error, a LaTeX error that does not stop the PDF from being written): publishes the PDF anyway, as Overleaf would, with a warning on the release and the run;
      - a failure with no PDF: the job fails.
 2. **`update_packages`** (only when flagged; about 2.5 min)
    - compiles in the full `texlive/texlive` image, where `list-packages.sh` rewrites the package list;
-   - deletes that build's outputs, installs only the new list and compiles again, which verifies the list;
+   - deletes that build's outputs, installs only the new list and compiles again, which verifies the list; a file still missing there is not a missing package, so a PDF that came out is published with a warning (`PACKAGE_LIST_REGENERATED`);
    - commits the list if it changed (not on runs with another TeX Live version, nor for a tag, nor when `commit_package_list` is false), then publishes the PDF.
 
 - **Checks:** with `lint` or `annotate_warnings`, whichever job compiled last runs `check-quality.sh` after compiling, then publishes as usual; "Fail on warnings" is the job's last step.

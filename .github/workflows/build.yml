@@ -320,6 +320,11 @@ jobs:
       - name: Compile LaTeX document
         id: compile
         timeout-minutes: 20
+        env:
+          # The full TeX Live image had every package, so a file still
+          # missing is not one the list lacks; publish the PDF if one came
+          # out, as for any other error
+          PACKAGE_LIST_REGENERATED: true
         run: '"$LATEX_BUILD/scripts/compile.sh"'
       - name: Fail on errors
         if: >-
