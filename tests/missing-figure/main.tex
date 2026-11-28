@@ -1,0 +1,11 @@
+% pdfLaTeX with a figure missing from the repository. Overleaf still
+% produces a PDF, without the figure. The name logo also matches files in
+% TeX Live's documentation (an Asymptote example, logo.asy), which must not
+% be taken for a missing TeX Live package.
+\documentclass{article}
+\usepackage{graphicx}
+\begin{document}
+Text before the missing figure.
+
+\includegraphics{logo}
+\end{document}
