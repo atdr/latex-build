@@ -5,7 +5,12 @@
 # (TeX Live 2016) or present without the script it launches (recent
 # releases). On Unix rungs only runs gs, so write that in its place, next
 # to xdvipdfmx in TeX Live's bin directory. Run after TeX Live is installed.
+# Only xdvipdfmx needs rungs, so do nothing where it is not installed (a
+# pdfLaTeX or LuaLaTeX document): there is no bin directory to find, and
+# dirname of nothing is the working directory, the caller's checkout.
 set -euo pipefail
+
+command -v xdvipdfmx > /dev/null || exit 0
 
 bin=$(dirname "$(command -v xdvipdfmx)")
 rm -f "$bin/rungs"
