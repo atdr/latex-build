@@ -280,17 +280,18 @@ jobs:
         # On the runner, where the packages are available; the fonts are
         # mounted into the full TeX Live image below, which has Ghostscript
         run: '"$LATEX_BUILD/scripts/install-system-packages.sh"'
+      - name: Select TeX Live release
+        id: texlive
+        env:
+          SELECT_IMAGE: true
+        run: '"$LATEX_BUILD/scripts/select-texlive.sh"'
       - name: List packages the document uses
         # Downloads all of TeX Live (~2 min); a generous timeout in case the
         # compile hangs instead of erroring
         timeout-minutes: 20
+        env:
+          IMAGE: ${{ steps.texlive.outputs.image }}
         run: |
-          # A past release has a frozen image; the current one is latest
-          tag=latest
-          if [ "$VERSION" != latest ] && docker manifest inspect \
-            "texlive/texlive:TL${VERSION}-historic" > /dev/null 2>&1; then
-            tag="TL${VERSION}-historic"
-          fi
           mounts=()
           for dir in $SYSTEM_FONT_DIRS; do
             mounts+=(-v "$dir:$dir:ro")
@@ -299,14 +300,11 @@ jobs:
             -v "$LATEX_BUILD:/latex-build:ro" \
             "${mounts[@]}" \
             -e ROOT_FILE -e ENGINE -e PACKAGE_LIST \
-            "texlive/texlive:$tag" /latex-build/scripts/list-packages.sh
+            "texlive/texlive:$IMAGE" /latex-build/scripts/list-packages.sh
           # Remove the full build's outputs (owned by the container's root
           # user), so the next build cannot reuse them
           sudo chown -R "$(id -u):$(id -g)" .
           git clean -fdx -e "$PACKAGE_LIST"
-      - name: Select TeX Live release
-        id: texlive
-        run: '"$LATEX_BUILD/scripts/select-texlive.sh"'
       - name: Install TeX Live
         uses: zauguin/install-texlive@v4
         with:
@@ -339,9 +337,11 @@ jobs:
         # Only reached if the document compiled with exactly the listed
         # packages. A run with another TeX Live version does not commit, so
         # the list always matches texlive_version; nor does a run for a tag,
-        # which has no branch to commit to.
+        # which has no branch to commit to, nor one whose list came from a
+        # later release than the install.
         if: >-
           ${{ inputs.commit_package_list && github.ref_type == 'branch'
+          && steps.texlive.outputs.same_release == 'true'
           && (!inputs.texlive_version_override
           || inputs.texlive_version_override == inputs.texlive_version) }}
         env:
