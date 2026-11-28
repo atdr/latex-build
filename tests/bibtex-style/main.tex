@@ -1,0 +1,10 @@
+% pdfLaTeX with a BibTeX style from TeX Live. When the package list lacks
+% it, BibTeX reports "I couldn't open style file IEEEtran.bst" in the .blg,
+% not the .log, and a PDF still comes out without the bibliography.
+\documentclass{article}
+\begin{document}
+A citation~\cite{knuth1984}.
+\bibliographystyle{IEEEtran}
+% Paths are relative to the repository root, where latexmk runs
+\bibliography{tests/bibtex-style/references}
+\end{document}

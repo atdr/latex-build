@@ -1,0 +1,22 @@
+# TeX Live packages for the missing_packages job in ci.yml, on TeX Live
+# latest, without biber; not texlive-packages.txt, which the build matrix
+# regenerates.
+amsfonts
+biblatex
+cm
+etoolbox
+graphics
+iftex
+infwarerr
+kpathsea
+kvoptions
+kvsetkeys
+l3kernel
+l3packages
+latex
+latex-bin
+latexmk
+logreq
+ltxcmds
+pdftexcmds
+url

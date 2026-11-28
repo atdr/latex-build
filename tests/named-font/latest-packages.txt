@@ -1,0 +1,12 @@
+# TeX Live packages for the missing_packages job in ci.yml, on TeX Live
+# latest, without tex-gyre; not texlive-packages.txt, which the build matrix
+# regenerates.
+dvipdfmx
+fontspec
+glyphlist
+kpathsea
+l3kernel
+latex
+latexmk
+lm
+xetex

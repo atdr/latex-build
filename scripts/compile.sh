@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Compiles ROOT_FILE with latexmk. When TeX cannot find a file that a TeX
-# Live package provides, reports the package in the job summary and sets the
-# step output missing_packages=true. Otherwise, as Overleaf does, treats
+# Compiles ROOT_FILE with latexmk. When the build lacks a file or program
+# that a TeX Live package provides, or a font fontspec could not find (which
+# may be in one), reports it in the job summary and sets the step output
+# missing_packages=true. Otherwise, as Overleaf does, treats
 # a PDF produced despite errors (a BibTeX or xdvipdfmx warning, a LaTeX
 # error that does not stop the PDF from being written) as success, setting
 # the step output compiled_with_errors=true instead of failing the job.
@@ -12,18 +13,51 @@ set -uo pipefail
 log="$(basename "$ROOT_FILE" .tex).log"
 pdf="$(basename "$ROOT_FILE" .tex).pdf"
 summary="${GITHUB_STEP_SUMMARY:-/dev/null}"
-# Stop TeX wrapping log lines at 79 characters, so each error is on one line
-export max_print_line=100000
+# latexmk's own output, where a program it could not run is reported
+out=$(mktemp "${RUNNER_TEMP:-/tmp}/latexmk.XXXXXX")
+# Stop TeX wrapping log lines at 79 characters, so each error is on one line.
+# BibTeX reads it too, and refuses to run at all ("3 is a bad bad") from its
+# buffer size, 20000, upwards.
+export max_print_line=10000
 
 # Files TeX reported as missing in the log (a font name without an extension
-# comes from XeTeX/LuaTeX, which look fonts up by name)
+# comes from XeTeX/LuaTeX, which look fonts up by name), and BibTeX styles
+# and databases it could not open that are not in the repository
 missing_files() {
-  sed -nE \
-    -e "s/.*LaTeX Error: File \`([^']+)' not found.*/\\1/p" \
-    -e "s/.*I can't find file \`([^']+)'.*/\\1/p" \
-    -e 's/.*Font \\?[^= ]+=\[([^]]+)\].* not loadable.*/\1/p' \
-    -e 's/.*Font \\?[^= ]+=([^ :"[]+) .* not loadable: Metric.*/\1.tfm/p' \
+  {
+    sed -nE \
+      -e "s/.*LaTeX Error: File \`([^']+)' not found.*/\\1/p" \
+      -e "s/.*I can't find file \`([^']+)'.*/\\1/p" \
+      -e 's/.*Font \\?[^= ]+=\[([^]]+)\].* not loadable.*/\1/p' \
+      -e 's/.*Font \\?[^= ]+=([^ :"[]+) .* not loadable: Metric.*/\1.tfm/p' \
+      "$log" 2>/dev/null
+    # BibTeX writes each .blg beside its .aux, which can be in a subdirectory
+    # (chapterbib's chapters/one.blg)
+    find . -name .git -prune -o -name '*.blg' -type f -print0 \
+      | xargs -0 -r sed -nE \
+        "s/^I couldn't open (style|database) file (.+)$/\2/p" 2>/dev/null \
+      | while IFS= read -r file; do
+        [ -e "$file" ] || echo "$file"
+      done
+  } | sort -u
+}
+
+# Fonts fontspec could not find by name, one per line. The message starts on
+# the error line (after "./file.tex:N: " with -file-line-error) or on a
+# "(fontspec)" continuation line.
+missing_fonts() {
+  local prefix='(.*fontspec Error: |\(fontspec\) +)'
+  sed -nE "s/^${prefix}The font \"([^\"]+)\" cannot be found.*/\\2/p" \
     "$log" 2>/dev/null | sort -u
+}
+
+# Programs latexmk could not run: the shell's "biber: not found" (dash) or
+# "biber: command not found" (bash), or Perl's "Can't exec "biber"".
+missing_programs() {
+  sed -nE \
+    -e 's/^([a-z]*sh: (line )?[0-9]+: )?([^ :]+): (command )?not found$/\3/p' \
+    -e "s/^Can't exec \"([^\"]+)\".*/\\1/p" \
+    "$out" 2>/dev/null | sort -u
 }
 
 # TeX Live package containing that file, counting only files TeX could
@@ -52,34 +86,79 @@ provider() {
     }'
 }
 
+# TeX Live package containing that program, from its bin/<platform>/ file;
+# the package is named after the program's package plus the platform
+# (biber.x86_64-linux), so the platform is dropped.
+program_provider() {
+  tlmgr search --global --file "/$1" 2>/dev/null | awk -v f="/$1" '
+    function ends_with(s, t) {
+      return length(s) >= length(t) && substr(s, length(s) - length(t) + 1) == t
+    }
+    /^[^ \t].*:$/ { pkg = substr($0, 1, length($0) - 1); next }
+    $1 ~ /^bin\/[^\/]+\// && ends_with("/" $1, f) {
+      sub(/\.[^.]+$/, "", pkg); print pkg; exit
+    }'
+}
+
+regenerated() { [ "${PACKAGE_LIST_REGENERATED:-}" = true ]; }
+
+# Reports what is missing (in Markdown, for the summary) and the TeX Live
+# package that provides it, if any. Outside update_packages, one that a
+# package provides fails the step, and the workflow regenerates the package
+# list. Not where the list has just been regenerated
+# (PACKAGE_LIST_REGENERATED=true): there the full TeX Live image has already
+# had its chance, so it is reported like any other error.
+missing_package=false
+report() {
+  local what=$1 package=$2
+  # At the start of a sentence, and without Markdown for the annotation
+  local start=${what/#the /The }
+  local plain=${what//\`/} plain_start=${start//\`/}
+  if [ -n "$package" ] && ! regenerated; then
+    echo "::warning::$plain_start is missing; it is in the TeX Live" \
+      "package $package"
+    echo "$start is missing; it is in the TeX Live package \`$package\`." \
+      >> "$summary"
+    missing_package=true
+  elif [ -n "$package" ]; then
+    echo "::error::$plain_start is missing, although the TeX Live package" \
+      "$package has it"
+    echo "$start is missing, although the TeX Live package \`$package\`" \
+      "has it." >> "$summary"
+  else
+    echo "::error::No TeX Live package provides $plain"
+    echo "No TeX Live package provides $what." >> "$summary"
+  fi
+}
+
 # -f carries on past errors, as Overleaf does; without it latexmk stops at
 # the first error, and a XeLaTeX build never reaches xdvipdfmx to write the
 # PDF. latexmk still exits non-zero when anything went wrong.
 latexmk "$ENGINE" -f -file-line-error -interaction=nonstopmode "$ROOT_FILE" \
-  && exit 0
+  2>&1 | tee "$out" && exit 0
 
-# A missing file that a TeX Live package provides fails the step, and the
-# workflow regenerates the package list. Not where the list has just been
-# regenerated (PACKAGE_LIST_REGENERATED=true): there the full TeX Live image
-# has already had its chance, so the file is reported like any other error.
-missing_package=false
 for file in $(missing_files); do
-  package=$(provider "$file")
-  if [ -n "$package" ] && [ "${PACKAGE_LIST_REGENERATED:-}" != true ]; then
-    echo "::warning::$file is missing; it is in the TeX Live package $package"
-    echo "\`$file\` is missing; it is in the TeX Live package" \
-      "\`$package\`." >> "$summary"
-    missing_package=true
-  elif [ -n "$package" ]; then
-    echo "::error::$file is missing, although the TeX Live package" \
-      "$package has it"
-    echo "\`$file\` is missing, although the TeX Live package" \
-      "\`$package\` has it." >> "$summary"
-  else
-    echo "::error::No TeX Live package provides $file"
-    echo "No TeX Live package provides \`$file\`." >> "$summary"
-  fi
+  report "\`$file\`" "$(provider "$file")"
 done
+for program in $(missing_programs); do
+  report "the program \`$program\`" "$(program_provider "$program")"
+done
+# A font is looked up by its family name, which names no file, so only the
+# full TeX Live image can tell whether a package has it. If none does, the
+# regenerated list matches the committed one, and the PDF is published.
+while IFS= read -r font; do
+  [ -n "$font" ] || continue
+  if regenerated; then
+    echo "::error::The font \"$font\" cannot be found"
+    echo "The font \"$font\" cannot be found." >> "$summary"
+  else
+    echo "::warning::The font \"$font\" cannot be found; regenerating the" \
+      "package list in case a TeX Live package has it"
+    echo "The font \"$font\" cannot be found; regenerating the package" \
+      "list in case a TeX Live package has it." >> "$summary"
+    missing_package=true
+  fi
+done < <(missing_fonts)
 if [ "$missing_package" = true ]; then
   # Tells the workflow to regenerate the package list
   echo "missing_packages=true" >> "${GITHUB_OUTPUT:-/dev/null}"

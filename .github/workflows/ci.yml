@@ -36,6 +36,9 @@ jobs:
           - {name: bibtex-no-citations, engine: -pdf, strict: false}
           - {name: eps-figure, engine: -xelatex, strict: true}
           - {name: missing-figure, engine: -pdf, strict: false}
+          - {name: named-font, engine: -xelatex, strict: true}
+          - {name: bibtex-style, engine: -pdf, strict: true}
+          - {name: biber, engine: -pdf, strict: true}
         texlive_version: ["2016", latest]
     uses: ./.github/workflows/build.yml
     permissions:
@@ -164,6 +167,49 @@ jobs:
             exit 1
           fi
 
+  # As missing_figure, with a package list that lacks one package the
+  # document needs: a font loaded by name, a BibTeX style, or a program
+  # latexmk runs. Each still produces a PDF, and must flag a missing package
+  # rather than publish it; the build matrix checks that the regenerated
+  # list then compiles cleanly.
+  missing_packages:
+    strategy:
+      fail-fast: false
+      matrix:
+        document:
+          - {name: named-font, engine: -xelatex}
+          - {name: bibtex-style, engine: -pdf}
+          - {name: biber, engine: -pdf}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Set up Git repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Install TeX Live
+        uses: zauguin/install-texlive@v4
+        with:
+          package_file: tests/${{ matrix.document.name }}/latest-packages.txt
+      - name: Set up fonts
+        run: scripts/setup-fonts.sh
+      - name: Compile LaTeX document
+        id: compile
+        # Fails when it flags a missing package, as in build_latex
+        continue-on-error: true
+        env:
+          ROOT_FILE: tests/${{ matrix.document.name }}/main.tex
+          ENGINE: ${{ matrix.document.engine }}
+        run: scripts/compile.sh
+      - name: Check that a missing package was flagged
+        env:
+          MISSING_PACKAGES: ${{ steps.compile.outputs.missing_packages }}
+        run: |
+          if [ "$MISSING_PACKAGES" != true ] || [ ! -f main.pdf ]; then
+            echo "::error::expected a PDF and a missing package"
+            exit 1
+          fi
+
   # A manual run on another TeX Live version must not install the committed
   # list, which is for texlive_version; this one names a package that does
   # not exist, so installing it would fail
@@ -195,6 +241,7 @@ jobs:
       - check_warnings
       - format_fails
       - missing_figure
+      - missing_packages
       - version-override
     timeout-minutes: 5
     runs-on: ubuntu-latest

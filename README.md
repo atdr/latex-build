@@ -63,12 +63,9 @@ Each build on the default branch is published as a release tagged `build-<short 
 
 ## The package list
 
-The first run generates `texlive-packages.txt` and commits it. After that, the list is regenerated and committed automatically when the compile fails on a missing file that a TeX Live package provides, which covers new packages in the document and a new `root_file`.
+The first run generates `texlive-packages.txt` and commits it. After that, the list is regenerated and committed automatically when the compile is missing a file or program that a TeX Live package provides, or a font loaded by name with `fontspec`. That covers new packages, BibTeX styles, fonts and tools (such as `biber`) in the document, a new `root_file` and a new `engine`.
 
-Run the workflow manually (Actions tab → the workflow → Run workflow) with its `update_packages` input ticked after changing:
-
-- `engine`: the new engine's program (e.g. `pdftex` for `-pdf`) is not in the list, and a missing program does not trigger regeneration.
-- `texlive_version`: package names differ between releases, so installing the old list can fail before anything compiles.
+Run the workflow manually (Actions tab → the workflow → Run workflow) with its `update_packages` input ticked after changing `texlive_version`: package names differ between releases, so installing the old list can fail before anything compiles.
 
 A manual run also drops packages the document no longer uses; automatic regeneration only happens on a failure, so they otherwise stay listed.
 
