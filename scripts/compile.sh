@@ -26,18 +26,29 @@ missing_files() {
     "$log" 2>/dev/null | sort -u
 }
 
-# TeX Live package containing that file. The name may include a directory
-# (foo/bar.sty) and may lack an extension (a font name from XeTeX/LuaTeX).
+# TeX Live package containing that file, counting only files TeX could
+# find: the name may include a directory (foo/bar.sty), and must match a file
+# under a tree kpathsea searches (not doc/ or source/). A name without an
+# extension (a font name from XeTeX/LuaTeX, a figure from \includegraphics,
+# an \input file) matches only with an extension TeX adds for that kind of
+# file, so a missing figure named logo is not taken for an Asymptote example.
 provider() {
-  tlmgr search --global --file "/$1" 2>/dev/null | awk -v f="/$1" '
+  local bare=0
+  case "${1##*/}" in *.*) ;; *) bare=1 ;; esac
+  tlmgr search --global --file "/$1" 2>/dev/null | awk -v f="/$1" -v bare=$bare '
     function ends_with(s, t) {
       return length(s) >= length(t) && substr(s, length(s) - length(t) + 1) == t
     }
     /^[^ \t].*:$/ { pkg = substr($0, 1, length($0) - 1); next }
     {
       path = "/" $1
-      bare = path; sub(/\.[^.\/]*$/, "", bare)
-      if (ends_with(path, f) || ends_with(bare, f)) { print pkg; exit }
+      if (path !~ /^\/texmf-dist\/(tex|fonts|bibtex|makeindex|scripts|dvips)\//)
+        next
+      if (ends_with(path, f)) { print pkg; exit }
+      if (!bare || !match(path, /\.[^.\/]*$/)) next
+      ext = tolower(substr(path, RSTART + 1))
+      if (ext !~ /^(tex|otf|ttf|ttc|pfb|pdf|png|jpe?g|eps|mps)$/) next
+      if (ends_with(substr(path, 1, RSTART - 1), f)) { print pkg; exit }
     }'
 }
 
