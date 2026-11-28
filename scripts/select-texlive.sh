@@ -96,15 +96,20 @@ fi
 recent=false
 ((VERSION == year - 1)) && recent=true
 
+# An archive found on any mirror wins. Without one, last year counts as
+# current only if every mirror answered 404: one that could not be reached
+# might have had it.
+seen=""
 for mirror in $mirrors; do
   candidate="$mirror/systems/texlive/$VERSION/tlnet-final"
   state=$(probe "$candidate/install-tl-unx.tar.gz")
+  seen="$seen $mirror: $state;"
   [ "$state" = found ] && repository="$candidate" && break
 done
 if [ -z "$repository" ] && { [ "$recent" = false ] \
-  || [ "$state" = unreachable ]; }; then
-  echo "::error::No historic mirror has TeX Live $VERSION's frozen archive" \
-    "(last probe: $state); tried: $(echo "$mirrors" | tr '\n' ' ')"
+  || [[ "$seen" == *unreachable* ]]; }; then
+  echo "::error::No historic mirror has TeX Live $VERSION's frozen" \
+    "archive:${seen%;}"
   exit 1
 fi
 
