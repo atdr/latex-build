@@ -1,0 +1,14 @@
+# TeX Live packages for the missing_figure job in ci.yml, on TeX Live latest;
+# not texlive-packages.txt, which the build matrix regenerates.
+amsfonts
+cm
+epstopdf-pkg
+graphics
+graphics-cfg
+graphics-def
+kpathsea
+l3kernel
+latex
+latex-bin
+latexconfig
+latexmk

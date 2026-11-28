@@ -35,6 +35,7 @@ jobs:
           - {name: latex-error, engine: -xelatex, strict: false}
           - {name: bibtex-no-citations, engine: -pdf, strict: false}
           - {name: eps-figure, engine: -xelatex, strict: true}
+          - {name: missing-figure, engine: -pdf, strict: false}
         texlive_version: ["2016", latest]
     uses: ./.github/workflows/build.yml
     permissions:
@@ -106,6 +107,40 @@ jobs:
             exit 1
           fi
 
+  # The build matrix regenerates every list, so only reaches compile.sh in
+  # update_packages; this compiles with the document's packages installed, as
+  # build_latex does, where a missing figure must publish the PDF rather than
+  # flag a missing package
+  missing_figure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Set up Git repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Install TeX Live
+        uses: zauguin/install-texlive@v4
+        with:
+          package_file: tests/missing-figure/latest-packages.txt
+      - name: Compile LaTeX document
+        id: compile
+        env:
+          ROOT_FILE: tests/missing-figure/main.tex
+          ENGINE: -pdf
+        run: scripts/compile.sh
+      - name: Check that the PDF compiled with errors
+        env:
+          WITH_ERRORS: ${{ steps.compile.outputs.compiled_with_errors }}
+          MISSING_PACKAGES: ${{ steps.compile.outputs.missing_packages }}
+        run: |
+          if [ "$WITH_ERRORS" != true ] || [ -n "$MISSING_PACKAGES" ] \
+            || [ ! -f main.pdf ]; then
+            echo "::error::expected a PDF compiled with errors, and no" \
+              "missing package"
+            exit 1
+          fi
+
   # A manual run on another TeX Live version must not install the committed
   # list, which is for texlive_version; this one names a package that does
   # not exist, so installing it would fail
@@ -130,7 +165,13 @@ jobs:
     # Not always(): a run superseded by a newer one is cancelled, and its gate
     # would report a failure on the same commit the newer run is checking.
     if: ${{ !cancelled() }}
-    needs: [build, warnings, check_warnings, format_fails, version-override]
+    needs:
+      - build
+      - warnings
+      - check_warnings
+      - format_fails
+      - missing_figure
+      - version-override
     timeout-minutes: 5
     runs-on: ubuntu-latest
     steps:
