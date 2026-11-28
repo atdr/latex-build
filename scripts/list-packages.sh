@@ -9,7 +9,10 @@ pdf="$(basename "$ROOT_FILE" .tex).pdf"
 
 # Scratch files go outside the caller's checkout, where one of theirs could
 # share a name; the trap removes them however the script ends
-scratch=$(mktemp -d)
+scratch=$(mktemp -d) || {
+  echo "::error::Could not create a scratch directory."
+  exit 1
+}
 trap 'rm -rf "$scratch"' EXIT
 
 "$(dirname "$0")/setup-fonts.sh"
