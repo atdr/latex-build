@@ -1,0 +1,10 @@
+% XeLaTeX with a font that ships with TeX Live, loaded by family name. When
+% the package list lacks it, fontspec reports "The font ... cannot be found"
+% and a PDF still comes out in the fallback font; the list must be
+% regenerated rather than that PDF published.
+\documentclass{article}
+\usepackage{fontspec}
+\setmainfont{TeX Gyre Pagella}
+\begin{document}
+TeX Gyre Pagella, the main font.
+\end{document}

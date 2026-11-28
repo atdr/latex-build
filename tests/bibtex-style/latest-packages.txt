@@ -1,0 +1,11 @@
+# TeX Live packages for the missing_packages job in ci.yml, on TeX Live
+# latest, without ieeetran; not texlive-packages.txt, which the build matrix
+# regenerates.
+amsfonts
+bibtex
+cm
+kpathsea
+l3kernel
+latex
+latex-bin
+latexmk

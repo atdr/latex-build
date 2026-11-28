@@ -1,0 +1,11 @@
+% pdfLaTeX with biblatex and Biber. When the package list lacks biber,
+% latexmk cannot run it ("biber: not found") and a PDF still comes out
+% without the bibliography.
+\documentclass{article}
+\usepackage[backend=biber]{biblatex}
+% Paths are relative to the repository root, where latexmk runs
+\addbibresource{tests/biber/references.bib}
+\begin{document}
+A citation~\cite{knuth1984}.
+\printbibliography
+\end{document}
