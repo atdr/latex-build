@@ -133,6 +133,34 @@ jobs:
             exit 1
           fi
 
+  # The download race behind a failed core fonts install is intermittent, so
+  # this recreates its result instead: a font missing after apt succeeded.
+  # The retry must reinstall the package and really download the font again.
+  system_packages_retry:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Set up Git repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install system packages
+        run: scripts/install-system-packages.sh
+      - name: Check that a missing font is downloaded again
+        env:
+          FONT: /usr/share/fonts/truetype/msttcorefonts/Comic_Sans_MS.ttf
+        run: |
+          sudo rm "$FONT"
+          scripts/install-system-packages.sh | tee install.log
+          if [ ! -f "$FONT" ]; then
+            echo "::error::the retry did not restore $FONT"
+            exit 1
+          fi
+          if ! grep -q 'needed 2 attempts' install.log; then
+            echo "::error::the font came back without a retry"
+            exit 1
+          fi
+
   # The build matrix regenerates every list, so only reaches compile.sh in
   # update_packages; this compiles with the document's packages installed, as
   # build_latex does, where a missing figure must publish the PDF rather than
@@ -242,6 +270,7 @@ jobs:
       - format_fails
       - missing_figure
       - missing_packages
+      - system_packages_retry
       - version-override
     timeout-minutes: 5
     runs-on: ubuntu-latest
