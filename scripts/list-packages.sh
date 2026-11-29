@@ -58,6 +58,15 @@ fls="$(basename "$ROOT_FILE" .tex).fls"
   echo "bin/$arch/latexmk"
 } | sort -u > "$scratch/used.txt"
 
+# pdfTeX converts EPS figures by running repstopdf through its restricted
+# shell escape, which no record above sees. Where the build read epstopdf's
+# style, list repstopdf too, so that its owner is found below: epstopdf in
+# every release so far, which oberdiek (epstopdf-base.sty in TeX Live 2016)
+# does not depend on. A release without repstopdf simply adds nothing.
+if grep -qE '/epstopdf(-base)?\.sty$' "$scratch/used.txt"; then
+  echo "bin/$arch/repstopdf" >> "$scratch/used.txt"
+fi
+
 # Owner of each file, binary (package.arch counts as package) and format
 awk '
   /^name / {
