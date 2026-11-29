@@ -361,7 +361,9 @@ jobs:
           && (!inputs.texlive_version_override
           || inputs.texlive_version_override == inputs.texlive_version) }}
         run: |
-          [ -z "$(git status --porcelain -- "$PACKAGE_LIST")" ] && exit 0
+          # --ignored: a list that .gitignore covers is still not committed
+          [ -z "$(git status --porcelain --ignored -- "$PACKAGE_LIST")" ] &&
+            exit 0
           echo "::notice title=Package list not committed::A pull request" \
             "run builds a merge commit, which has no branch to commit" \
             "${PACKAGE_LIST} to. The PDF was built with the regenerated" \
