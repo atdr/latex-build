@@ -75,7 +75,7 @@ push_other_change() {
   git clone --quiet "$dir/remote.git" "$dir/other"
   sed -i "1i $2" "$dir/other/$1"
   git -C "$dir/other" commit --quiet -am "Change $1 meanwhile"
-  git -C "$dir/other" push --quiet origin main
+  git -C "$dir/other" push --quiet origin HEAD:refs/heads/main
 }
 
 # Refuses pushes to the refs matching $2 as GitHub would, naming code $1
@@ -193,6 +193,23 @@ run_script
 expect_list_commit main
 git -C "$dir/remote.git" show main:README.md | grep -q "Edited meanwhile" \
   || fail "the upstream change was lost"
+expect_only_main
+expect_no_warning
+
+# A tag with the branch's name never captures the push or the replay's
+# fetch: both name refs/heads in full. The branch moves meanwhile, so the
+# fetch is exercised too.
+setup tag-named-like-branch
+git -C "$dir/remote.git" tag main "$seed"
+change_list
+push_other_change README.md "Edited meanwhile"
+upstream=$(remote_rev main)
+run_script
+[ "$(git -C "$dir/remote.git" rev-parse refs/heads/main~1)" = "$upstream" ] \
+  || fail "the list commit was not replayed onto the branch"
+expect_list_commit refs/heads/main
+[ "$(git -C "$dir/remote.git" rev-parse refs/tags/main)" = "$seed" ] \
+  || fail "the tag main moved"
 expect_only_main
 expect_no_warning
 

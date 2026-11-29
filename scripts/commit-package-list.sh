@@ -64,13 +64,15 @@ push_to_new_branch() {
   } >> "$GITHUB_STEP_SUMMARY"
 }
 
+# Fully qualified, so a tag with the branch's name can never be the target
+ref="refs/heads/${GITHUB_REF_NAME}"
 for _ in 1 2 3; do
-  push "HEAD:${GITHUB_REF_NAME}" && exit 0
+  push "HEAD:$ref" && exit 0
   if refused_by_rule; then
     push_to_new_branch
     exit 0
   fi
-  git fetch --quiet "$remote" "$GITHUB_REF_NAME" || {
+  git fetch --quiet "$remote" "$ref" || {
     warn "Could not fetch ${GITHUB_REF_NAME} to replay the package list commit."
     exit 0
   }
