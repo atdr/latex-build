@@ -96,10 +96,13 @@ EOF
   chmod +x "$dir/remote.git/hooks/pre-receive"
 }
 
-# The build's change to the package list, in the working copy
+# The build's change to the package list, in the working copy. A copy kept
+# outside it is what the pushed list must match, whatever the script does to
+# the working copy.
 change_list() {
   mkdir -p "$(dirname "$dir/work/$list")"
   echo "biber" >> "$dir/work/$list"
+  cp "$dir/work/$list" "$dir/expected-list"
 }
 
 # Runs the script in the working copy as build.yml does; sets $status, and
@@ -152,7 +155,7 @@ expect_list_commit() {
     = "github-actions[bot]" ] \
     || fail "$rev is not authored by github-actions[bot]"
   git -C "$dir/remote.git" show "$rev:$list" \
-    | cmp -s - "$dir/work/$list" \
+    | cmp -s - "$dir/expected-list" \
     || fail "$rev does not hold the build's package list"
   [ "$(git -C "$dir/remote.git" diff --name-only "$rev~1" "$rev")" = "$list" ] \
     || fail "$rev changes more than the package list"
