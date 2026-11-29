@@ -256,6 +256,19 @@ jobs:
       publish_release: false
       artifact_suffix: -version-override
 
+  # publish-release.sh against a stub gh, since publish_release is off in every
+  # job above
+  publish_release_stub:
+    timeout-minutes: 5
+    runs-on: ubuntu-latest
+    steps:
+      - name: Set up Git repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Run publish-release.sh against a stub gh
+        run: tests/publish-release/test.sh
+
   # The one check branch protection requires from this workflow, so adding a
   # test document or a TeX Live version never touches the ruleset.
   gate:
@@ -271,6 +284,7 @@ jobs:
       - format_fails
       - missing_figure
       - missing_packages
+      - publish_release_stub
       - system_packages_retry
       - version-override
     timeout-minutes: 5
