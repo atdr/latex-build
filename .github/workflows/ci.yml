@@ -256,6 +256,21 @@ jobs:
       publish_release: false
       artifact_suffix: -version-override
 
+  # commit_package_list is off for every build above, so this runs
+  # commit-package-list.sh directly against a local bare repository: the
+  # fast-forward push, the replay onto a branch that moved, an upstream list
+  # change, and a rule refusal that sends the list to a new branch
+  commit_package_list:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Set up Git repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Test commit-package-list.sh
+        run: tests/commit-package-list/test.sh
+
   # The one check branch protection requires from this workflow, so adding a
   # test document or a TeX Live version never touches the ruleset.
   gate:
@@ -268,6 +283,7 @@ jobs:
       - warnings-2016
       - warnings-latest
       - check_warnings
+      - commit_package_list
       - format_fails
       - missing_figure
       - missing_packages
