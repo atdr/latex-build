@@ -39,6 +39,7 @@ jobs:
           - {name: named-font, engine: -xelatex, strict: true}
           - {name: bibtex-style, engine: -pdf, strict: true}
           - {name: biber, engine: -pdf, strict: true}
+          - {name: eps-pdflatex, engine: -pdf, strict: true}
         texlive_version: ["2016", latest]
     uses: ./.github/workflows/build.yml
     permissions:

@@ -1,0 +1,11 @@
+% pdfLaTeX with an EPS figure, which graphics converts to PDF by running
+% repstopdf (epstopdf) and Ghostscript, a different route from the XeLaTeX
+% one that tests/eps-figure covers.
+\documentclass{article}
+\usepackage{graphicx}
+\begin{document}
+An EPS figure:
+
+% Paths are relative to the repository root, where latexmk runs
+\includegraphics{tests/eps-pdflatex/figure.eps}
+\end{document}
