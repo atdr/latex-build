@@ -20,12 +20,14 @@ short=${SHA::7}
 tag="build-$short"
 touch doc.pdf
 
-# The stub logs each call as one line of arguments. `view` fails the first
+# The stub logs each call as one line, each argument quoted with printf %q so
+# argument boundaries show. `view` fails the first
 # VIEW_FAILS times, `create` fails when CREATE_FAILS is set.
 mkdir "$work/bin"
 cat > "$work/bin/gh" <<'STUB'
 #!/usr/bin/env bash
-printf '%s\n' "$*" >> "$GH_LOG"
+printf '%q ' "$@" >> "$GH_LOG"
+echo >> "$GH_LOG"
 case "$1 $2" in
   "release view")
     n=$(cat "$GH_STATE/views" 2> /dev/null || echo 0)
@@ -79,13 +81,20 @@ expect_log() {
   fi
 }
 
+# line ARG...: one expected log line, quoted as the stub quotes it
+line() {
+  printf '%q ' "$@"
+  echo
+}
+
 commit="[$short](https://github.com/owner/repo/commit/$SHA)"
 notes="Compiled from main at $commit using latest."
 title="Build $short (2024-03-05)"
-view="release view $tag"
-create="release create $tag doc.pdf --target $SHA --title $title --notes $notes"
-upload="release upload $tag doc.pdf --clobber"
-edit="release edit $tag --notes $notes"
+view=$(line release view "$tag")
+create=$(line release create "$tag" doc.pdf --target "$SHA" \
+  --title "$title" --notes "$notes")
+upload=$(line release upload "$tag" doc.pdf --clobber)
+edit=$(line release edit "$tag" --notes "$notes")
 
 # New release: no release yet, so create it and do not update
 VIEW_FAILS=1 run_case create 0
@@ -98,8 +107,8 @@ expect_log update "$view" "$upload" "$edit"
 # A warning is added to the notes
 WARNING="compiled with errors" VIEW_FAILS=1 run_case warning 0
 warned="$notes"$'\n\n'"⚠️ compiled with errors"
-expect_log warning "$view" \
-  "release create $tag doc.pdf --target $SHA --title $title --notes $warned"
+expect_log warning "$view" "$(line release create "$tag" doc.pdf \
+  --target "$SHA" --title "$title" --notes "$warned")"
 
 # Create race: another run created the release between our view and create,
 # so create fails, the second view finds it, and the script updates it
