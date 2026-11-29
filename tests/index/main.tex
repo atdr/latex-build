@@ -1,0 +1,11 @@
+% A document with an index, which latexmk builds by running makeindex on the
+% .idx file; the program is not read by TeX, so the package list records it
+% from latexmk's rule name.
+\documentclass{article}
+\usepackage{makeidx}
+\makeindex
+\begin{document}
+Some text about apples\index{apple} and pears\index{pear}.
+
+\printindex
+\end{document}
