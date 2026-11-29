@@ -39,13 +39,18 @@ jobs:
           - {name: named-font, engine: -xelatex, strict: true}
           - {name: bibtex-style, engine: -pdf, strict: true}
           - {name: biber, engine: -pdf, strict: true}
+          - {name: lualatex-font, engine: -lualatex, strict: true}
+          - {name: index, engine: -pdf, strict: true}
           - {name: eps-pdflatex, engine: -pdf, strict: true}
+          # A root file not called main.tex
+          - {name: root-name, file: report.tex, engine: -pdf, strict: true}
         texlive_version: ["2016", latest]
     uses: ./.github/workflows/build.yml
     permissions:
       contents: write
     with:
-      root_file: tests/${{ matrix.document.name }}/main.tex
+      root_file: >-
+        tests/${{ matrix.document.name }}/${{ matrix.document.file || 'main.tex' }}
       engine: ${{ matrix.document.engine }}
       texlive_version: ${{ matrix.texlive_version }}
       package_list: >-
@@ -285,6 +290,50 @@ jobs:
       - name: Run publish-release.sh against a stub gh
         run: tests/publish-release/test.sh
 
+  # The matrix builds only documents under tests/. This runs list-packages.sh
+  # in the full TeX Live image on a root file at the repository root, which
+  # callers have, next to a caller's own file named like one of the script's
+  # scratch files; the script must leave it alone and leave none of its own
+  # in the checkout.
+  root_at_repo_root:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Set up Git repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Put a document and a caller's own file at the root
+        run: |
+          cp tests/root-name/report.tex report.tex
+          echo "the caller's own file" > used.txt
+          cp used.txt used.txt.orig
+      - name: List packages the document uses
+        run: |
+          docker run --rm -v "$PWD:/workdir" -w /workdir \
+            -e ROOT_FILE=report.tex -e ENGINE=-pdf \
+            -e PACKAGE_LIST=packages.txt \
+            texlive/texlive:latest /workdir/scripts/list-packages.sh
+          sudo chown -R "$(id -u):$(id -g)" .
+      - name: Check the list and the caller's file
+        run: |
+          status=0
+          if ! grep -qx latex packages.txt; then
+            echo "::error::the list lacks latex"
+            status=1
+          fi
+          if ! cmp -s used.txt used.txt.orig; then
+            echo "::error::list-packages.sh changed the caller's used.txt"
+            status=1
+          fi
+          for file in latexmk.out kpathsea.log owners.txt; do
+            if [ -e "$file" ]; then
+              echo "::error::list-packages.sh left $file in the checkout"
+              status=1
+            fi
+          done
+          exit "$status"
+
   # The one check branch protection requires from this workflow, so adding a
   # test document or a TeX Live version never touches the ruleset.
   gate:
@@ -302,6 +351,7 @@ jobs:
       - missing_figure
       - missing_packages
       - publish_release_stub
+      - root_at_repo_root
       - system_packages_retry
       - version-override
     timeout-minutes: 5
