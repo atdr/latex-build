@@ -20,10 +20,10 @@ concurrency:
 
 jobs:
   markdown:
-    uses: atdr/github-boilerplate/.github/workflows/markdown.yml@93b4e6196434eb21d46bfcadda6ee9b4ba7f305a # v1.3.0
+    uses: atdr/github-boilerplate/.github/workflows/markdown.yml@e7bafe584dc16c09ec96c6e80d8a1abe37962fa8 # v1.4.0
 
   conventions:
-    uses: atdr/github-boilerplate/.github/workflows/conventions.yml@93b4e6196434eb21d46bfcadda6ee9b4ba7f305a # v1.3.0
+    uses: atdr/github-boilerplate/.github/workflows/conventions.yml@e7bafe584dc16c09ec96c6e80d8a1abe37962fa8 # v1.4.0
 
   shell:
     name: shell
