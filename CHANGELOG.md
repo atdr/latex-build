@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.3.3](https://github.com/atdr/latex-build/compare/v1.3.2...v1.3.3) (2026-12-02)
+
+
+### Bug Fixes
+
+* bump the github-boilerplate group with 4 updates ([#71](https://github.com/atdr/latex-build/issues/71)) ([18c5192](https://github.com/atdr/latex-build/commit/18c519212d67939feb96d73a23a389c5b6ada9be))
+* list epstopdf for EPS figures under pdfLaTeX ([#68](https://github.com/atdr/latex-build/issues/68)) ([49be876](https://github.com/atdr/latex-build/commit/49be876de9e62364f1ec9832b4512d9cc98ec8b9))
+* pin actions and the tex-fmt download to immutable versions ([#61](https://github.com/atdr/latex-build/issues/61)) ([aa6a7d3](https://github.com/atdr/latex-build/commit/aa6a7d3331dd9d23d685099b773ee92d547c0a2c)), closes [#39](https://github.com/atdr/latex-build/issues/39)
+* retry the Microsoft core fonts install when it fails transiently ([#60](https://github.com/atdr/latex-build/issues/60)) ([d2b62e2](https://github.com/atdr/latex-build/commit/d2b62e20cda91f33c86698e13e4df3988374976a))
+* skip the package list commit on pull request runs ([#70](https://github.com/atdr/latex-build/issues/70)) ([e1a1aed](https://github.com/atdr/latex-build/commit/e1a1aed1f364c801bce5b8974b543f35d0479e57))
+* stop a failed probe from selecting the wrong TeX Live source ([#62](https://github.com/atdr/latex-build/issues/62)) ([e9aca14](https://github.com/atdr/latex-build/commit/e9aca14e5fd0f179a6de08fc95a8768d3998073a))
+
 ## [1.3.2](https://github.com/atdr/latex-build/compare/v1.3.1...v1.3.2) (2026-11-28)
 
 
