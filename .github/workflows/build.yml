@@ -338,8 +338,8 @@ jobs:
         # packages. A run with another TeX Live version does not commit, so
         # the list always matches texlive_version; nor does a run for a tag,
         # which has no branch to commit to, nor one whose list came from a
-        # later release than the install. Nor does a pull request run: it
-        # checks out a merge commit, not a branch (see the next step).
+        # later release than the install. Nor does a pull request run, which
+        # does not build the head branch itself (see the next step).
         if: >-
           ${{ inputs.commit_package_list && github.ref_type == 'branch'
           && github.event_name != 'pull_request'
@@ -351,8 +351,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: '"$LATEX_BUILD/scripts/commit-package-list.sh"'
       - name: Explain package list not committed
-        # A pull request run builds a merge commit, with no branch to push
-        # to, so it would otherwise regenerate the list on every run unseen
+        # A pull request run (pull_request builds a merge commit,
+        # pull_request_target the base branch) does not commit the list, so
+        # it would otherwise regenerate it on every run unseen
         if: >-
           ${{ inputs.commit_package_list && github.ref_type == 'branch'
           && (github.event_name == 'pull_request'
@@ -364,12 +365,11 @@ jobs:
           # --ignored: a list that .gitignore covers is still not committed
           [ -z "$(git status --porcelain --ignored -- "$PACKAGE_LIST")" ] &&
             exit 0
-          echo "::notice title=Package list not committed::A pull request" \
-            "run builds a merge commit, which has no branch to commit" \
-            "${PACKAGE_LIST} to. The PDF was built with the regenerated" \
-            "list, but every run regenerates it until it is committed by a" \
-            "run on the branch itself: a push, or a manual run with" \
-            "update_packages."
+          echo "::notice title=Package list not committed::Pull request" \
+            "runs do not commit ${PACKAGE_LIST}. The PDF was built with" \
+            "the regenerated list, but every run regenerates it until a" \
+            "run on the branch itself commits it: a push, or a manual run" \
+            "with update_packages."
       - name: Publish PDF as release
         if: >-
           ${{ inputs.publish_release
