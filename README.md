@@ -91,7 +91,7 @@ Every input is optional.
 | `texlive_version_override` | empty                  | Build once with this release instead. Meant for a manual run's input, as in the example above. A run with another release regenerates the package list for it and never commits it.                                                                  |
 | `update_packages`          | `false`                | Regenerate the package list even if the build passes. Meant for a manual run's input.                                                                                                                                                                |
 | `package_list`             | `texlive-packages.txt` | Path of the package list: TeX Live packages to install, one per line.                                                                                                                                                                                |
-| `commit_package_list`      | `true`                 | Commit a regenerated package list to the branch. With `false` the run still builds with the new list, but the next run regenerates it again.                                                                                                         |
+| `commit_package_list`      | `true`                 | Commit a regenerated package list to the branch. With `false` the run builds with the new list but does not commit it, so later runs install the list in the repository and regenerate only when a package is missing.                               |
 | `publish_release`          | `true`                 | Publish the PDF as a `build-<short SHA>` release on the default branch. With `false`, or on any other branch, the PDF is attached to the run as the `pdf` artifact instead.                                                                          |
 | `fail_on_errors`           | `false`                | Fail the job instead of publishing a PDF that compiled with errors. Overleaf publishes it, and so does this workflow by default.                                                                                                                     |
 | `lint`                     | `false`                | Run chktex on the root file and the files it inputs, and report its findings as annotations on those lines and in the job summary.                                                                                                                   |
@@ -106,9 +106,9 @@ The calling job needs `permissions: contents: write` whatever the inputs say, ev
 
 ## Outputs
 
-| Output     | Meaning                                                                                                                         |
-| ---------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| `warnings` | Number of findings from `lint` and `annotate_warnings`, or empty when neither is on. Read it as `needs.build.outputs.warnings`. |
+| Output     | Meaning                                                                                                                                                                        |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `warnings` | Number of findings from `lint` and `annotate_warnings`, or empty when neither is on. Read it as `needs.build.outputs.warnings`, with `build` replaced by the calling job's ID. |
 
 ## Several documents in one repository
 
