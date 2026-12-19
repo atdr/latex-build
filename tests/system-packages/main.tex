@@ -3,8 +3,9 @@
 % needing shell escape. The full TeX Live image's build may lack it; only
 % the runner's build has to compile cleanly.
 \documentclass{article}
-\IfFileExists{/usr/bin/pygmentize}{}{%
-  \errmessage{pygmentize is missing: system_packages was not installed}}
+\IfFileExists{/usr/bin/pygmentize}{}{
+  \errmessage{pygmentize is missing: system_packages was not installed}
+}
 \begin{document}
 pygmentize is installed.
 \end{document}
