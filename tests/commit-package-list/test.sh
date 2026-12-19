@@ -191,7 +191,8 @@ run_script
 [ "$(git -C "$dir/remote.git" rev-parse main~1)" = "$upstream" ] \
   || fail "the list commit was not replayed onto the moved branch"
 expect_list_commit main
-git -C "$dir/remote.git" show main:README.md | grep -q "Edited meanwhile" \
+grep -q "Edited meanwhile" \
+  <<< "$(git -C "$dir/remote.git" show main:README.md)" \
   || fail "the upstream change was lost"
 expect_only_main
 expect_no_warning
