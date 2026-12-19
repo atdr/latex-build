@@ -1,0 +1,10 @@
+% Built with system_packages: python3-pygments. TeX may read any file by
+% absolute path, so this checks that the package reached the runner without
+% needing shell escape. The full TeX Live image's build may lack it; only
+% the runner's build has to compile cleanly.
+\documentclass{article}
+\IfFileExists{/usr/bin/pygmentize}{}{%
+  \errmessage{pygmentize is missing: system_packages was not installed}}
+\begin{document}
+pygmentize is installed.
+\end{document}
