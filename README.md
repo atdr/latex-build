@@ -77,4 +77,6 @@ Set `lint: true` and `annotate_warnings: true` to have chktex findings and LaTeX
 
 Set `format_check: true` to check, in a separate job, that the document is formatted with [tex-fmt](https://github.com/WGUNDERWOOD/tex-fmt); pair it with tex-fmt's pre-commit hook so files are formatted before they are pushed.
 
+Set `system_packages` to extra apt packages, separated by spaces, that the document needs from the system: for example `python3-pygments` for `minted`, `inkscape` for the `svg` package, or a font family such as `fonts-noto-cjk`. They are installed on the runner after the defaults (Ghostscript, Microsoft's core fonts and Inconsolata), without their recommended packages, and a name that is not a valid apt package name fails the build. A font package added this way is visible to the build on the runner, but not yet to the full TeX Live image that regenerates the package list, so a font loaded by name may be reported missing there; [#42](https://github.com/atdr/latex-build/issues/42) closes that gap.
+
 See [AGENTS.md](AGENTS.md) for the inputs, the build flow and how the package list is generated.
