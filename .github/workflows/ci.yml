@@ -121,6 +121,36 @@ jobs:
           done
           exit "$status"
 
+  # The other outputs, from a call that publishes no release and whose list,
+  # not committed here, is generated from scratch
+  check_outputs:
+    needs: warnings-latest
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check the workflow's outputs
+        env:
+          OUTPUTS: ${{ toJSON(needs.warnings-latest.outputs) }}
+        run: |
+          status=0
+          expect() {
+            local value
+            value=$(jq -r --arg key "$1" '.[$key] // ""' <<< "$OUTPUTS")
+            echo "$1=$value"
+            if [ "$value" != "$2" ]; then
+              echo "::error::$1 is \"$value\", expected \"$2\""
+              status=1
+            fi
+          }
+          expect pdf_name main.pdf
+          expect artifact_name pdf-warnings-latest
+          expect release_tag ""
+          expect release_url ""
+          expect compiled_with_errors false
+          expect package_list_updated true
+          expect package_list_branch ""
+          exit "$status"
+
   # tests/format is deliberately not formatted, so the check must fail on it
   format_fails:
     runs-on: ubuntu-latest
@@ -363,6 +393,7 @@ jobs:
       - warnings-2016
       - warnings-latest
       - check_warnings
+      - check_outputs
       - commit_package_list
       - format_fails
       - missing_figure
