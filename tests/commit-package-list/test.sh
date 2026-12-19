@@ -106,10 +106,12 @@ change_list() {
 }
 
 # Runs the script in the working copy as build.yml does; sets $status, and
-# leaves its output in $dir/out and the step summary in $dir/summary
+# leaves its output in $dir/out, the step summary in $dir/summary and the
+# step outputs in $dir/output
 run_script() {
   mkdir -p "$dir/runner-temp"
   : > "$dir/summary"
+  : > "$dir/output"
   status=0
   (
     cd "$dir/work"
@@ -117,7 +119,8 @@ run_script() {
       GITHUB_REPOSITORY="$repository" GITHUB_REF_NAME=main \
       GITHUB_RUN_ID="$run_id" GITHUB_RUN_ATTEMPT="$run_attempt" \
       GITHUB_SERVER_URL=https://github.com \
-      GITHUB_STEP_SUMMARY="$dir/summary" RUNNER_TEMP="$dir/runner-temp" \
+      GITHUB_STEP_SUMMARY="$dir/summary" GITHUB_OUTPUT="$dir/output" \
+      RUNNER_TEMP="$dir/runner-temp" \
       "$script"
   ) > "$dir/out" 2>&1 || status=$?
   if [ "$status" -ne 0 ]; then
@@ -134,6 +137,12 @@ expect_no_warning() {
   if grep -q '^::warning' "$dir/out"; then
     fail "unexpected warning: $(grep '^::warning' "$dir/out")"
   fi
+}
+
+# Only a list pushed to a new branch sets a step output: that branch's name
+expect_no_output() {
+  [ ! -s "$dir/output" ] \
+    || fail "unexpected step outputs: $(tr '\n' ' ' < "$dir/output")"
 }
 
 expect_main() {
@@ -169,6 +178,7 @@ expect_only_main
 [ "$(git -C "$dir/work" rev-parse HEAD)" = "$seed" ] \
   || fail "a commit was made locally"
 expect_no_warning
+expect_no_output
 
 # A changed list on a branch that has not moved is a fast-forward push
 setup fast-forward
@@ -180,6 +190,7 @@ expect_main "$(git -C "$dir/work" rev-parse HEAD)" "the local commit"
 expect_list_commit main
 expect_only_main
 expect_no_warning
+expect_no_output
 
 # A branch that moved during the build, with another file changed, gets the
 # list commit replayed on top
@@ -196,6 +207,7 @@ grep -q "Edited meanwhile" \
   || fail "the upstream change was lost"
 expect_only_main
 expect_no_warning
+expect_no_output
 
 # A tag with the branch's name never captures the push or the replay's
 # fetch: both name refs/heads in full. The branch moves meanwhile, so the
@@ -213,6 +225,7 @@ expect_list_commit refs/heads/main
   || fail "the tag main moved"
 expect_only_main
 expect_no_warning
+expect_no_output
 
 # A branch whose own package list changed during the build keeps that list,
 # even though the two changes would replay cleanly: the result would be a
@@ -225,6 +238,7 @@ run_script
 expect_main "$upstream" "the upstream commit"
 expect_only_main
 expect_warning
+expect_no_output
 
 # A rule refusal (GH013 for a ruleset, GH006 for branch protection) sends the
 # list commit to a new branch named for the run and the list, and says so
@@ -249,6 +263,8 @@ for code in GH013 GH006; do
   grep -qF "https://github.com/$repository/compare/main...$branch" \
     "$dir/summary" || fail "the step summary has no pull request link"
   expect_warning
+  [ "$(cat "$dir/output")" = "package_list_branch=$branch" ] \
+    || fail "the step outputs do not name $branch"
 done
 
 # A rule that refuses the new branch too leaves the remote as it was
@@ -259,6 +275,7 @@ run_script
 expect_main "$seed" "the initial commit"
 expect_only_main
 expect_warning
+expect_no_output
 
 # A push refused for no rule, every time, gives up without pushing
 setup refused-without-rule
@@ -273,6 +290,7 @@ run_script
 expect_main "$seed" "the initial commit"
 expect_only_main
 expect_warning
+expect_no_output
 
 # A list that .gitignore covers cannot be added, and commits nothing
 setup ignored
@@ -290,6 +308,7 @@ expect_only_main
 [ "$(git -C "$dir/work" rev-parse HEAD)" = "$seed" ] \
   || fail "a commit was made locally"
 expect_warning
+expect_no_output
 
 if [ "$failures" -gt 0 ]; then
   echo "$failures check(s) failed"
