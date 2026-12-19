@@ -85,6 +85,12 @@ on:
           check-format.sh pins
         type: string
         default: ""
+      system_packages:
+        description: >-
+          Extra apt packages to install on the runner after the defaults,
+          separated by spaces (e.g. "python3-pygments fonts-noto-cjk")
+        type: string
+        default: ""
       artifact_suffix:
         description: Appended to artifact names, to keep them unique
         type: string
@@ -111,6 +117,8 @@ env:
   VERSION: ${{ inputs.texlive_version_override || inputs.texlive_version }}
   LINT: ${{ inputs.lint }}
   ANNOTATE_WARNINGS: ${{ inputs.annotate_warnings }}
+  # Read by install-system-packages.sh, which checks each name
+  SYSTEM_PACKAGES: ${{ inputs.system_packages }}
   # Installed by install-system-packages.sh on the runner; mounted read-only
   # into the full TeX Live image, which cannot install them itself
   SYSTEM_FONT_DIRS: >-
