@@ -77,4 +77,45 @@ Set `lint: true` and `annotate_warnings: true` to have chktex findings and LaTeX
 
 Set `format_check: true` to check, in a separate job, that the document is formatted with [tex-fmt](https://github.com/WGUNDERWOOD/tex-fmt); pair it with tex-fmt's pre-commit hook so files are formatted before they are pushed.
 
+## Outputs
+
+Later jobs in the calling workflow read these as `needs.build.outputs.<name>`. Each comes from whichever job compiled last.
+
+| Output                 | Meaning                                                                                                                                    |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `warnings`             | Number of findings from `lint` and `annotate_warnings`, or empty when neither is on.                                                       |
+| `pdf_name`             | File name of the PDF, such as `main.pdf`, or empty when none was built.                                                                    |
+| `artifact_name`        | Name of the run artifact holding the PDF (`pdf` plus `artifact_suffix`), or empty when the PDF went to a release instead.                  |
+| `release_tag`          | Tag of the release holding the PDF (`build-<short SHA>`), or empty when none was published.                                                |
+| `release_url`          | Web page of that release, or empty when none was published.                                                                                |
+| `compiled_with_errors` | `true` when the PDF was published although the compile reported errors, otherwise `false`.                                                 |
+| `package_list_updated` | `true` when the run regenerated the package list and it differs from the repository's, whether or not it was committed, otherwise `false`. |
+| `package_list_branch`  | The new branch the list was pushed to, where the branch built refuses direct pushes, or empty.                                             |
+
+For example, to link each published PDF from its commit:
+
+```yaml
+jobs:
+  build:
+    uses: atdr/latex-build/.github/workflows/build.yml@v1
+    permissions:
+      contents: write
+
+  link:
+    needs: build
+    if: ${{ needs.build.outputs.release_url }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Comment on the commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          URL: ${{ needs.build.outputs.release_url }}
+          PDF: ${{ needs.build.outputs.pdf_name }}
+        run: >-
+          gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/comments"
+          -f body="[$PDF]($URL)"
+```
+
 See [AGENTS.md](AGENTS.md) for the inputs, the build flow and how the package list is generated.

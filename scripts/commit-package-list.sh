@@ -10,7 +10,8 @@
 #     overlap). The commit is replayed onto it, up to three times.
 #   - a ruleset or branch protection forbids pushing to it directly (main in a
 #     repo whose changes land through pull requests). The commit goes to a new
-#     branch instead, with a link to open the pull request.
+#     branch instead, with a link to open the pull request, and its name is
+#     the step output package_list_branch.
 set -euo pipefail
 
 warn() { echo "::warning title=Package list not committed::$1"; }
@@ -53,6 +54,7 @@ push_to_new_branch() {
     warn "${GITHUB_REF_NAME} does not accept direct pushes, and pushing the package list to a new branch, $branch, failed too."
     return
   fi
+  echo "package_list_branch=$branch" >> "${GITHUB_OUTPUT:-/dev/null}"
   local url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/compare/${GITHUB_REF_NAME}...${branch}?expand=1"
   echo "::warning title=Package list on a new branch::${GITHUB_REF_NAME} does not accept direct pushes, so the package list was pushed to $branch. Open a pull request to merge it: $url"
   {
