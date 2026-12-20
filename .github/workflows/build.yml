@@ -2,8 +2,9 @@ name: build
 
 # Reusable workflow: compiles the calling repository's LaTeX document and
 # publishes the PDF. Builds with only the packages in the package list; if
-# that file is missing, the build is missing a TeX Live package, or the
-# caller asks for it, regenerates the list from a full TeX Live install,
+# that file is missing, was generated for another TeX Live release or
+# engine, cannot be installed, the build is missing a TeX Live package, or
+# the caller asks for it, regenerates the list from a full TeX Live install,
 # builds again with the new list and commits it.
 on:
   workflow_call:
@@ -191,6 +192,7 @@ jobs:
     outputs:
       update_packages: >-
         ${{ steps.check.outputs.update_packages
+        || steps.installed.outputs.update_packages
         || steps.compile.outputs.missing_packages }}
       warnings: ${{ steps.quality.outputs.warnings }}
       pdf_name: ${{ steps.pdf.outputs.name }}
@@ -227,33 +229,42 @@ jobs:
           UPDATE: ${{ inputs.update_packages }}
           OVERRIDE: ${{ inputs.texlive_version_override }}
           CONFIGURED: ${{ inputs.texlive_version }}
-        run: |
-          # The committed list is for texlive_version; package names differ
-          # between releases, so another version needs its own list
-          if [ "$UPDATE" = true ] || [ ! -f "$PACKAGE_LIST" ] || {
-            [ -n "$OVERRIDE" ] && [ "$OVERRIDE" != "$CONFIGURED" ]; }; then
-            echo "update_packages=true" >> "$GITHUB_OUTPUT"
-          fi
+        run: '"$LATEX_BUILD/scripts/check-package-list.sh"'
       - name: Select TeX Live release
         id: texlive
         if: ${{ !steps.check.outputs.update_packages }}
         run: '"$LATEX_BUILD/scripts/select-texlive.sh"'
       - name: Install TeX Live
+        id: install
         if: ${{ !steps.check.outputs.update_packages }}
+        # A list that cannot be installed (one for another release, or naming
+        # a package TeX Live has since renamed) is regenerated, by the
+        # update_packages job; the next step hands over to it
+        continue-on-error: true
         uses: zauguin/install-texlive@fa045554710d6b4e26d4fe1bb398e2f8cf21ce95 # v4.5.1
         with:
           package_file: ${{ inputs.package_list }}
           texlive_version: ${{ steps.texlive.outputs.version }}
           repository: ${{ steps.texlive.outputs.repository }}
-      - name: Set up system packages and fonts
+      - name: Check installed release
+        id: installed
         if: ${{ !steps.check.outputs.update_packages }}
+        env:
+          INSTALL_OUTCOME: ${{ steps.install.outcome }}
+        run: '"$LATEX_BUILD/scripts/check-package-list.sh" installed'
+      - name: Set up system packages and fonts
+        if: >-
+          ${{ !steps.check.outputs.update_packages
+          && !steps.installed.outputs.update_packages }}
         run: |
           "$LATEX_BUILD/scripts/install-system-packages.sh"
           "$LATEX_BUILD/scripts/setup-fonts.sh"
           "$LATEX_BUILD/scripts/setup-rungs.sh"
       - name: Compile LaTeX document
         id: compile
-        if: ${{ !steps.check.outputs.update_packages }}
+        if: >-
+          ${{ !steps.check.outputs.update_packages
+          && !steps.installed.outputs.update_packages }}
         # A missing package is handled by the update_packages job
         continue-on-error: true
         timeout-minutes: 20
