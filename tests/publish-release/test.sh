@@ -46,7 +46,7 @@ export ROOT_FILE=doc.tex
 export GITHUB_SERVER_URL=https://github.com
 export GITHUB_REPOSITORY=owner/repo
 export GITHUB_REF_NAME=main
-export TEXLIVE=latest
+export TEXLIVE="TeX Live 2026"
 export GH_LOG="$work/gh.log"
 export GH_STATE="$work/state"
 export GITHUB_OUTPUT="$work/output"
@@ -102,7 +102,7 @@ line() {
 }
 
 commit="[$short](https://github.com/owner/repo/commit/$SHA)"
-notes="Compiled from main at $commit using latest."
+notes="Compiled from main at $commit using TeX Live 2026."
 title="Build $short (2024-03-05)"
 view=$(line release view "$tag")
 create=$(line release create "$tag" doc.pdf --target "$SHA" \
