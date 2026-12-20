@@ -73,13 +73,40 @@ Where the branch does not accept direct pushes (a ruleset or branch protection r
 
 A run triggered by `pull_request` or `pull_request_target` never commits the list: the first builds a merge commit and the second the base branch, not the pull request's own branch. It still builds the PDF with the regenerated list and leaves a notice saying so, but each such run regenerates the list again. To keep it, let a run on the branch itself commit it: a push to the branch, or a manual run with `update_packages` on it.
 
+## Checks
+
 Set `lint: true` and `annotate_warnings: true` to have chktex findings and LaTeX log warnings (undefined references, overfull boxes and the like) reported as annotations and in the job summary.
 
 Set `format_check: true` to check, in a separate job, that the document is formatted with [tex-fmt](https://github.com/WGUNDERWOOD/tex-fmt); pair it with tex-fmt's pre-commit hook so files are formatted before they are pushed.
 
+## Inputs
+
+Every input is optional.
+
+| Input                      | Default                | Meaning                                                                                                                                                                                                                                              |
+| -------------------------- | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `root_file`                | `main.tex`             | Root `.tex` file, relative to the repository. It may be in a subdirectory: latexmk still runs from the repository root, as Overleaf does, and writes the PDF and log there.                                                                          |
+| `engine`                   | `-pdf`                 | latexmk engine flag: `-pdf` (pdfLaTeX, Overleaf's default), `-xelatex` or `-lualatex`. It overrides any `.latexmkrc`.                                                                                                                                |
+| `texlive_version`          | `latest`               | TeX Live release year as a string (`"2017"`), from 2016 on, or `latest`. A past year installs from that release's frozen archive.                                                                                                                    |
+| `texlive_version_override` | empty                  | Build once with this release instead. Meant for a manual run's input, as in the example above. A run with another release regenerates the package list for it and never commits it.                                                                  |
+| `update_packages`          | `false`                | Regenerate the package list even if the build passes. Meant for a manual run's input.                                                                                                                                                                |
+| `package_list`             | `texlive-packages.txt` | Path of the package list: TeX Live packages to install, one per line.                                                                                                                                                                                |
+| `commit_package_list`      | `true`                 | Commit a regenerated package list to the branch. With `false` the run builds with the new list but does not commit it, so later runs install the list in the repository and regenerate only when a package is missing.                               |
+| `publish_release`          | `true`                 | Publish the PDF as a `build-<short SHA>` release on the default branch. With `false`, or on any other branch, the PDF is attached to the run as the `pdf` artifact instead.                                                                          |
+| `fail_on_errors`           | `false`                | Fail the job instead of publishing a PDF that compiled with errors. Overleaf publishes it, and so does this workflow by default.                                                                                                                     |
+| `lint`                     | `false`                | Run chktex on the root file and the files it inputs, and report its findings as annotations on those lines and in the job summary.                                                                                                                   |
+| `annotate_warnings`        | `false`                | Report the warnings in the final LaTeX log (undefined references and citations, overfull boxes, missing characters, font and package warnings) as annotations on the run and in the job summary.                                                     |
+| `fail_on_warnings`         | `false`                | Fail the job when `lint` or `annotate_warnings` found anything. The PDF is still published first.                                                                                                                                                    |
+| `format_check`             | `false`                | Check, in a separate `format` job, that the tracked `.tex`, `.cls` and `.sty` files under the root file's directory are formatted as tex-fmt would format them, with the repository's `tex-fmt.toml` if there is one. Fails that job, not the build. |
+| `tex_fmt_version`          | empty                  | tex-fmt release for `format_check` (`"0.5.7"`). Set it to the `rev` of the document's pre-commit hook, since formatting can change between releases. Empty uses the version this workflow pins.                                                      |
+| `artifact_suffix`          | empty                  | Appended to the names of the run's artifacts (`pdf`, `run-log`), to keep them apart when one run builds several documents.                                                                                                                           |
+| `build_ref`                | empty                  | Ref of `atdr/latex-build` whose scripts to run. Empty runs the scripts from the same commit as the workflow. For debugging this repository only.                                                                                                     |
+
+The calling job needs `permissions: contents: write` whatever the inputs say, even with `publish_release: false` and `commit_package_list: false`. The jobs in `build.yml` request it up front, and GitHub refuses to start a called workflow that asks for more than its caller grants.
+
 ## Outputs
 
-Later jobs in the calling workflow read these as `needs.build.outputs.<name>`. Each comes from whichever job compiled last.
+Later jobs in the calling workflow read these as `needs.build.outputs.<name>`, with `build` replaced by the calling job's ID. Each comes from whichever job compiled last.
 
 | Output                 | Meaning                                                                                                                                    |
 | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -118,4 +145,34 @@ jobs:
           -f body="[$PDF]($URL)"
 ```
 
-See [AGENTS.md](AGENTS.md) for the inputs, the build flow and how the package list is generated.
+## Several documents in one repository
+
+Call the workflow once per document, as separate jobs. Give each its own `package_list`, since the list describes one document, and its own `artifact_suffix`, since artifact names must be unique within a run:
+
+```yaml
+jobs:
+  paper:
+    uses: atdr/latex-build/.github/workflows/build.yml@v1
+    permissions:
+      contents: write
+    with:
+      root_file: paper/paper.tex
+      package_list: paper/texlive-packages.txt
+      artifact_suffix: -paper
+      update_packages: ${{ inputs.update_packages || false }}
+
+  slides:
+    uses: atdr/latex-build/.github/workflows/build.yml@v1
+    permissions:
+      contents: write
+    with:
+      root_file: slides/slides.tex
+      engine: -xelatex
+      package_list: slides/texlive-packages.txt
+      artifact_suffix: -slides
+      update_packages: ${{ inputs.update_packages || false }}
+```
+
+Both PDFs are attached to the same `build-<short SHA>` release, each named after its root file, so give the root files different names. The release notes are those of whichever document published last. When both lists change in one run, each job commits its own; where the branch refuses direct pushes, each goes to a new branch of its own.
+
+See [AGENTS.md](AGENTS.md) for the build flow and how the package list is generated.
