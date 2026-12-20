@@ -49,6 +49,7 @@ export GITHUB_REF_NAME=main
 export TEXLIVE=latest
 export GH_LOG="$work/gh.log"
 export GH_STATE="$work/state"
+export GITHUB_OUTPUT="$work/output"
 
 failures=0
 fail() {
@@ -61,6 +62,7 @@ run_case() {
   rm -rf "$GH_STATE"
   mkdir "$GH_STATE"
   : > "$GH_LOG"
+  : > "$GITHUB_OUTPUT"
   status=0
   "$script" > "$work/out.log" 2>&1 || status=$?
   if [ "$status" != "$2" ]; then
@@ -81,6 +83,18 @@ expect_log() {
   fi
 }
 
+# expect_output NAME LINE...: the step outputs must equal LINEs, in order
+expect_output() {
+  local name=$1
+  shift
+  local want=
+  [ "$#" -eq 0 ] || want=$(printf '%s\n' "$@")
+  if [ "$(cat "$GITHUB_OUTPUT")" != "$want" ]; then
+    fail "$name: unexpected step outputs"
+    diff <(echo "$want") "$GITHUB_OUTPUT" || true
+  fi
+}
+
 # line ARG...: one expected log line, quoted as the stub quotes it
 line() {
   printf '%q ' "$@"
@@ -95,29 +109,37 @@ create=$(line release create "$tag" doc.pdf --target "$SHA" \
   --title "$title" --notes "$notes")
 upload=$(line release upload "$tag" doc.pdf --clobber)
 edit=$(line release edit "$tag" --notes "$notes")
+outputs=("release_tag=$tag"
+  "release_url=https://github.com/owner/repo/releases/tag/$tag")
 
 # New release: no release yet, so create it and do not update
 VIEW_FAILS=1 run_case create 0
 expect_log create "$view" "$create"
+expect_output create "${outputs[@]}"
 
 # Rebuild of the same commit: replace the PDF and the notes, create nothing
 VIEW_FAILS=0 run_case update 0
 expect_log update "$view" "$upload" "$edit"
+expect_output update "${outputs[@]}"
 
 # A warning is added to the notes
 WARNING="compiled with errors" VIEW_FAILS=1 run_case warning 0
 warned="$notes"$'\n\n'"⚠️ compiled with errors"
 expect_log warning "$view" "$(line release create "$tag" doc.pdf \
   --target "$SHA" --title "$title" --notes "$warned")"
+expect_output warning "${outputs[@]}"
 
 # Create race: another run created the release between our view and create,
 # so create fails, the second view finds it, and the script updates it
 VIEW_FAILS=1 CREATE_FAILS=1 run_case race 0
 expect_log race "$view" "$create" "$view" "$upload" "$edit"
+expect_output race "${outputs[@]}"
 
 # Create fails and the release still does not exist: a real failure
 VIEW_FAILS=2 CREATE_FAILS=1 run_case create-failure 1
 expect_log create-failure "$view" "$create" "$view"
+# A failed publish names no release
+expect_output create-failure
 
 if [ "$failures" -ne 0 ]; then
   echo "$failures check(s) failed"
