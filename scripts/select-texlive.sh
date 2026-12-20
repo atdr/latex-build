@@ -3,8 +3,7 @@
 # for zauguin/install-texlive, and with SELECT_IMAGE=true which
 # texlive/texlive image to generate the package list in. Sets the step
 # outputs version, repository, image and same_release (true when the image
-# and the install are the same release, so the list may be committed), and
-# TEXLIVE (e.g. "TeX Live 2017") for the release notes.
+# and the install are the same release, so the list may be committed).
 #
 # Whether VERSION is a past release is decided from the year, never from a
 # failed download: a past release's frozen archive and image must be
@@ -74,17 +73,13 @@ SELECT_IMAGE="${SELECT_IMAGE:-false}"
 image="" repository="" same_release=true state=""
 [ "$SELECT_IMAGE" = true ] && image=latest
 
-if [ "$VERSION" = latest ]; then
-  echo "TEXLIVE=TeX Live (latest)" >> "${GITHUB_ENV:-/dev/null}"
-  finish
-fi
+[ "$VERSION" != latest ] || finish
 if ! [[ "$VERSION" =~ ^[0-9]{4}$ ]]; then
   echo "::error::texlive_version must be a release year or latest," \
     "not '$VERSION'"
   exit 1
 fi
 echo "version=$VERSION" >> "$out"
-echo "TEXLIVE=TeX Live $VERSION" >> "${GITHUB_ENV:-/dev/null}"
 
 year="${CURRENT_YEAR:-$(date -u +%Y)}"
 if ((VERSION > year)); then

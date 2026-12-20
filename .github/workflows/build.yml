@@ -252,6 +252,15 @@ jobs:
         env:
           INSTALL_OUTCOME: ${{ steps.install.outcome }}
         run: '"$LATEX_BUILD/scripts/check-package-list.sh" installed'
+      - name: Name TeX Live release
+        if: >-
+          ${{ !steps.check.outputs.update_packages
+          && !steps.installed.outputs.update_packages }}
+        # For the release notes, the release actually installed: "TeX Live
+        # 2026" rather than latest
+        run: &name_release |
+          year=$("$LATEX_BUILD/scripts/texlive-year.sh")
+          echo "TEXLIVE=TeX Live $year" >> "$GITHUB_ENV"
       - name: Set up system packages and fonts
         if: >-
           ${{ !steps.check.outputs.update_packages
@@ -407,6 +416,8 @@ jobs:
           package_file: ${{ inputs.package_list }}
           texlive_version: ${{ steps.texlive.outputs.version }}
           repository: ${{ steps.texlive.outputs.repository }}
+      - name: Name TeX Live release
+        run: *name_release
       - name: Set up fonts and rungs
         run: |
           "$LATEX_BUILD/scripts/setup-fonts.sh"

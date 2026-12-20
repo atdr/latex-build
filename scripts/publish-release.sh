@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Attaches the compiled PDF to a release tagged build-<short SHA>, creating
 # the release or, for a rebuild of the same commit, replacing its PDF and
-# notes. WARNING, if set, is added to the notes. Sets the step outputs
+# notes. The notes name TEXLIVE, the release installed (e.g. "TeX Live
+# 2026"); WARNING, if set, is added to them. Sets the step outputs
 # release_tag and release_url.
 set -euo pipefail
 
