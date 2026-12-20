@@ -1,0 +1,8 @@
+# Fixture for the list-headerless job in ci.yml: tests/root-name on TeX Live
+# 2016, with no line naming what the list was generated for. It installs
+# and compiles, so the build must not regenerate it.
+amsfonts
+kpathsea
+latex
+latex-bin
+latexmk

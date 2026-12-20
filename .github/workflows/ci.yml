@@ -292,6 +292,134 @@ jobs:
       publish_release: false
       artifact_suffix: -version-override
 
+  # What build_latex makes of a committed package list: one with no line
+  # naming what it was generated for, or one for this release and engine, is
+  # installed as before; one for another engine or release, or one that
+  # cannot be installed, is regenerated. Each list would otherwise compile
+  # tests/root-name cleanly, so a regeneration shows that the check, not the
+  # compile, flagged it. Named calls rather than a matrix, for their outputs.
+  list-headerless:
+    uses: ./.github/workflows/build.yml
+    permissions:
+      contents: write
+    with:
+      root_file: tests/root-name/report.tex
+      engine: -pdf
+      texlive_version: "2016"
+      package_list: tests/package-list-checks/headerless.txt
+      commit_package_list: false
+      publish_release: false
+      fail_on_errors: true
+      artifact_suffix: -list-headerless
+
+  list-matching:
+    uses: ./.github/workflows/build.yml
+    permissions:
+      contents: write
+    with:
+      root_file: tests/root-name/report.tex
+      engine: -pdf
+      texlive_version: "2016"
+      package_list: tests/package-list-checks/matching.txt
+      commit_package_list: false
+      publish_release: false
+      fail_on_errors: true
+      artifact_suffix: -list-matching
+
+  list-other-engine:
+    uses: ./.github/workflows/build.yml
+    permissions:
+      contents: write
+    with:
+      root_file: tests/root-name/report.tex
+      engine: -pdf
+      texlive_version: "2016"
+      package_list: tests/package-list-checks/other-engine.txt
+      commit_package_list: false
+      publish_release: false
+      fail_on_errors: true
+      artifact_suffix: -list-other-engine
+
+  list-other-release:
+    uses: ./.github/workflows/build.yml
+    permissions:
+      contents: write
+    with:
+      root_file: tests/root-name/report.tex
+      engine: -pdf
+      texlive_version: "2016"
+      package_list: tests/package-list-checks/other-release.txt
+      commit_package_list: false
+      publish_release: false
+      fail_on_errors: true
+      artifact_suffix: -list-other-release
+
+  list-uninstallable:
+    uses: ./.github/workflows/build.yml
+    permissions:
+      contents: write
+    with:
+      root_file: tests/root-name/report.tex
+      engine: -pdf
+      texlive_version: "latest"
+      package_list: tests/package-list-checks/uninstallable.txt
+      commit_package_list: false
+      publish_release: false
+      fail_on_errors: true
+      artifact_suffix: -list-uninstallable
+
+  # package_list_updated is true only where update_packages regenerated the
+  # list (each one differs from its fixture, at least in the header line)
+  check_list_checks:
+    needs:
+      - list-headerless
+      - list-matching
+      - list-other-engine
+      - list-other-release
+      - list-uninstallable
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check which lists were regenerated
+        env:
+          HEADERLESS: ${{ needs.list-headerless.outputs.package_list_updated }}
+          MATCHING: ${{ needs.list-matching.outputs.package_list_updated }}
+          OTHER_ENGINE: >-
+            ${{ needs.list-other-engine.outputs.package_list_updated }}
+          OTHER_RELEASE: >-
+            ${{ needs.list-other-release.outputs.package_list_updated }}
+          UNINSTALLABLE: >-
+            ${{ needs.list-uninstallable.outputs.package_list_updated }}
+        run: |
+          status=0
+          expect() {
+            echo "$1: package_list_updated=${!1}"
+            if [ "${!1}" != "$2" ]; then
+              echo "::error::$1 regenerated: ${!1}, expected $2"
+              status=1
+            fi
+          }
+          expect HEADERLESS false
+          expect MATCHING false
+          expect OTHER_ENGINE true
+          expect OTHER_RELEASE true
+          expect UNINSTALLABLE true
+          exit "$status"
+
+  # check-package-list.sh and texlive-year.sh against a stub tlmgr, for the
+  # cases the jobs above do not build: an override, a missing list, the
+  # header's last line, and each release's tlmgr --version
+  check_package_list:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Set up Git repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Test check-package-list.sh
+        run: tests/check-package-list/test.sh
+
   # system_packages reaches the runner's build: the document fails unless
   # sl is installed, and no runner image ships it, so a run that stopped
   # forwarding the input would fail. Latest only, since apt does not depend
@@ -386,6 +514,11 @@ jobs:
             echo "::error::the list lacks latex"
             status=1
           fi
+          if ! grep -qE '^# TeX Live [0-9]{4}, engine -pdf$' packages.txt
+          then
+            echo "::error::the list does not name its release and engine"
+            status=1
+          fi
           if ! cmp -s used.txt used.txt.orig; then
             echo "::error::list-packages.sh changed the caller's used.txt"
             status=1
@@ -428,7 +561,14 @@ jobs:
       - warnings-latest
       - check_warnings
       - check_outputs
+      - check_list_checks
+      - check_package_list
       - commit_package_list
+      - list-headerless
+      - list-matching
+      - list-other-engine
+      - list-other-release
+      - list-uninstallable
       - format_fails
       - missing_figure
       - missing_packages

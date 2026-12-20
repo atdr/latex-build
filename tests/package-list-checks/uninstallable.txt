@@ -1,0 +1,10 @@
+# Fixture for the list-uninstallable job in ci.yml: tests/root-name on TeX
+# Live latest. The last package does not exist, so the install fails and
+# the build must regenerate the list rather than fail.
+amsfonts
+kpathsea
+l3kernel
+latex
+latex-bin
+latexmk
+no-such-package-latex-build-test
