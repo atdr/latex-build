@@ -10,11 +10,29 @@
 # - Inconsolata: TeX Live's copy is the zi4 variant, whose family name is
 #   "Inconsolatazi4", so \setmonofont{Inconsolata} finds only this one.
 #
+# Then installs the caller's SYSTEM_PACKAGES (the system_packages input):
+# apt package names separated by whitespace. Each is checked against apt's
+# package name pattern before anything is installed, so the input cannot
+# pass options to apt-get.
+#
 # Runs on the Ubuntu runner, where ttf-mscorefonts-installer is in
 # multiverse; the full TeX Live image's Debian has it only in contrib, which
 # is not enabled, so update_packages mounts the runner's copies into it
 # instead (see SYSTEM_FONT_DIRS in build.yml).
 set -euo pipefail
+
+# Debian policy's package name: lower case letters, digits, + - and ., at
+# least two characters, starting with a letter or digit. It may not end
+# with -, which apt-get install reads as a request to remove the package
+name_pattern='^[a-z0-9][a-z0-9+.-]*[a-z0-9+.]$'
+read -r -d '' -a extra_packages <<< "${SYSTEM_PACKAGES:-}" || true
+for package in "${extra_packages[@]}"; do
+  if [[ ! $package =~ $name_pattern ]]; then
+    echo "::error::system_packages: \"$package\" is not an apt package" \
+      "name (it must match $name_pattern)"
+    exit 1
+  fi
+done
 
 eula="msttcorefonts/accepted-mscorefonts-eula"
 sudo debconf-set-selections <<< \
@@ -86,15 +104,26 @@ for ((attempt = 1; attempt <= attempts; attempt++)); do
     elif ((attempt > 1)); then
       echo "::warning::Installing system packages needed $attempt attempts"
     fi
-    exit 0
+    break
   fi
   if ((attempt == attempts)); then
-    break
+    echo "::error::Installing system packages failed after $attempts" \
+      "attempts"
+    exit 1
   fi
   echo "::warning::Installing system packages failed (attempt $attempt of" \
     "$attempts); repairing dpkg and retrying"
   repair
   sleep $((attempt * 5))
 done
-echo "::error::Installing system packages failed after $attempts attempts"
-exit 1
+
+if ((${#extra_packages[@]} > 0)); then
+  echo "Installing system_packages: ${extra_packages[*]}"
+  # apt-get update has already run above
+  if ! sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y -q \
+    --no-install-recommends --no-remove "${extra_packages[@]}"; then
+    echo "::error::Installing system_packages failed:" \
+      "${extra_packages[*]}"
+    exit 1
+  fi
+fi

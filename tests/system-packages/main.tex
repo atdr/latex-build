@@ -1,0 +1,12 @@
+% Built with system_packages: sl, a package no runner image ships, so the
+% document compiles only if the input was forwarded and installed. TeX may
+% read any file by absolute path, so this needs no shell escape. The full
+% TeX Live image's build may lack it; only the runner's build has to
+% compile cleanly.
+\documentclass{article}
+\IfFileExists{/usr/games/sl}{}{
+  \errmessage{sl is missing: system_packages was not installed}
+}
+\begin{document}
+sl is installed.
+\end{document}
