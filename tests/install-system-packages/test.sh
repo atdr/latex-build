@@ -54,7 +54,7 @@ defaults='env DEBIAN_FRONTEND=noninteractive apt-get install -y -q'
 defaults+=' --no-install-recommends fontconfig ghostscript'
 defaults+=' ttf-mscorefonts-installer fonts-inconsolata '
 extra='env DEBIAN_FRONTEND=noninteractive apt-get install -y -q'
-extra+=' --no-install-recommends'
+extra+=' --no-install-recommends --no-remove'
 
 # The last apt-get install call must be LINE
 expect_last_install() {
@@ -73,7 +73,7 @@ expect_last_install "system_packages" \
   "$extra python3-pygments libc++1 g++-12 "
 
 for bad in "-o APT::Get::Allow-Unauthenticated=true" "--reinstall" "Foo" \
-  "a" "pkg;rm" "\$(id)" "pkg/stable" "*"; do
+  "a" "pkg;rm" "\$(id)" "pkg/stable" "*" "ghostscript-"; do
   run_case "invalid: $bad" 1 "python3-pygments $bad"
   if [ -s "$SUDO_LOG" ]; then
     fail "invalid: $bad: sudo ran before the check"

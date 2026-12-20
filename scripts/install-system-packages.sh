@@ -22,8 +22,9 @@
 set -euo pipefail
 
 # Debian policy's package name: lower case letters, digits, + - and ., at
-# least two characters, starting with a letter or digit
-name_pattern='^[a-z0-9][a-z0-9+.-]+$'
+# least two characters, starting with a letter or digit. It may not end
+# with -, which apt-get install reads as a request to remove the package
+name_pattern='^[a-z0-9][a-z0-9+.-]*[a-z0-9+.]$'
 read -r -d '' -a extra_packages <<< "${SYSTEM_PACKAGES:-}" || true
 for package in "${extra_packages[@]}"; do
   if [[ ! $package =~ $name_pattern ]]; then
@@ -120,7 +121,7 @@ if ((${#extra_packages[@]} > 0)); then
   echo "Installing system_packages: ${extra_packages[*]}"
   # apt-get update has already run above
   if ! sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y -q \
-    --no-install-recommends "${extra_packages[@]}"; then
+    --no-install-recommends --no-remove "${extra_packages[@]}"; then
     echo "::error::Installing system_packages failed:" \
       "${extra_packages[*]}"
     exit 1
