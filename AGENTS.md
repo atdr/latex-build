@@ -19,6 +19,7 @@ A reusable GitHub Actions workflow that compiles a repository's LaTeX document t
 | `scripts/publish-release.sh`           | Attaches the PDF to a `build-<short SHA>` release                                                                                                                                                                                                       |
 | `tests/`                               | Test documents, one per failure mode seen in real projects (`tests/format` is deliberately not formatted), and script tests: `tests/commit-package-list/test.sh` runs against a local bare repository, `tests/publish-release/test.sh` with a stub `gh` |
 | `.github/workflows/ci.yml`             | Builds every test document on TeX Live 2016 and latest, runs the script tests and shellcheck over `scripts/` and `tests/`, ending in the `ci gate` check                                                                                                |
+| `.github/workflows/auto-merge.yml`     | Merges Dependabot's patch and minor bumps once every required check passes, from atdr/github-boilerplate; majors wait for review                                                                                                                        |
 | `.github/workflows/release-please.yml` | Release PRs, tags and the changelog                                                                                                                                                                                                                     |
 | `.github/workflows/checks.yml`         | markdownlint, mdformat and atdr's conventions check, from atdr/github-boilerplate; plus shellcheck on `scripts/` and actionlint on the workflows                                                                                                        |
 | `.github/actionlint.yaml`              | actionlint config: ignores `job.workflow_sha` in `build.yml`, which actionlint does not know yet. Drop it once a release does                                                                                                                           |
@@ -38,14 +39,11 @@ jobs:
       texlive_version: "2019"
 ```
 
-Inputs (see `build.yml` for all of them):
+The README's [Inputs](README.md#inputs) and [Outputs](README.md#outputs) tables list every input and output, with defaults, for callers. Internals behind a few of them:
 
-- `root_file`: root `.tex` file. It may be in a subdirectory; latexmk still runs from the repository root, as Overleaf does, and writes its outputs (log, PDF) there.
-- `engine`: latexmk engine flag: `-pdf` (pdfLaTeX, Overleaf's default), `-xelatex` or `-lualatex`. It overrides any `.latexmkrc`.
-- `texlive_version`: TeX Live release year as a string (e.g. `"2017"`), or `latest`. A past year installs from its frozen `tlnet-final` archive on the Utah historic mirror, or Chemnitz's when Utah cannot be reached (and the full-install job uses its `TL<year>-historic` image); the current year has neither yet, so it installs from the mirrors like `latest`.
-- `lint`, `annotate_warnings` and `fail_on_warnings` (all off by default): report chktex findings (annotated on their file and line) and the final LaTeX log's warnings (undefined references and citations, overfull boxes, missing characters, font and package warnings; annotated on the run) in the job summary. `fail_on_warnings` then fails the job after the PDF is published. The count is the workflow's `warnings` output.
-- `format_check` and `tex_fmt_version`: check in a separate `format` job that the tracked `.tex`, `.cls` and `.sty` files under the root file's directory are formatted as [tex-fmt](https://github.com/WGUNDERWOOD/tex-fmt) would format them (with the repository's `tex-fmt.toml`, if any). The job fails when one is not; the PDF is built and published regardless.
-- `texlive_version_override` and `update_packages`: pass through the caller's manual-run inputs. A run with another TeX Live version regenerates the package list for that version (package names differ between releases), and never commits it.
+- `texlive_version`: a past year installs from its frozen `tlnet-final` archive on the Utah historic mirror, or Chemnitz's when Utah cannot be reached (and the full-install job uses its `TL<year>-historic` image); the current year has neither yet, so it installs from the mirrors like `latest`.
+- `texlive_version_override`: a run with another TeX Live version regenerates the package list for that version (package names differ between releases), and never commits it.
+- `package_list` and `artifact_suffix`: a caller building several documents calls the workflow once per document within one run, so `commit-package-list.sh` names its fallback branch after the list's path, and artifact names take the suffix.
 
 Callers use the major version tag (`@v1`), which the release workflow moves to each new `v1.x.y` release, so fixes reach every document without a change there. Dependabot (`package-ecosystem: github-actions`) in each caller opens a PR when a new major version is released. An exact tag (`@v1.2.3`) also works, to freeze a document's build.
 
@@ -90,6 +88,7 @@ The list is rewritten from scratch, so unused packages are dropped as well as mi
 - **Test in Actions:** there is no local equivalent of the runner. Push a branch and open a PR; `ci.yml` builds every test document on TeX Live 2016 and latest, since installers, latexmk and log formats differ between years. Add a test document for any new failure mode.
 - **Releases:** merge to `main` with Conventional Commit messages; release-please opens a release PR, and merging it tags `vX.Y.Z` and moves `vX` to it. Do not hand-edit `CHANGELOG.md`, and do not move `vX` by hand. Every `fix:` or `feat:` merged to `main` reaches all callers on the next release, so keep changes that callers do not see as `ci:`, `test:`, `docs:` or `chore:`.
 - **Dependabot PRs** are titled `fix:`, since most bump actions that `build.yml` runs in callers. Patch and minor bumps merge themselves once green (`auto-merge.yml`). A commit that touches only workflows callers never run (`auto-merge.yml`, `checks.yml`, `ci.yml`, `pull-request.yml`, `release-please.yml`) cuts no release whatever its prefix: `release-please-config.json` lists them in `exclude-paths`. Add a new repo-only workflow there too.
+- **Inputs and outputs:** a pull request that adds or changes one also updates the README's tables.
 - **Breaking changes** (a renamed or removed input, a changed default): mark the commit `feat!:` or add `BREAKING CHANGE:` to its body, so callers get a major version.
 
 ## Conventions
