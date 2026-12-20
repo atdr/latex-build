@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.4.0](https://github.com/atdr/latex-build/compare/v1.3.3...v1.4.0) (2026-12-20)
+
+
+### Features
+
+* add a system_packages input for extra apt packages ([#78](https://github.com/atdr/latex-build/issues/78)) ([71d9247](https://github.com/atdr/latex-build/commit/71d9247faa2c750ae89dcda9dc086e58dd9536f4))
+* expose the release, PDF and package list results as workflow outputs ([#79](https://github.com/atdr/latex-build/issues/79)) ([1320de2](https://github.com/atdr/latex-build/commit/1320de26db02e878349aa48571afa2d3cee996c1))
+* name the actual TeX Live year in build release notes ([#83](https://github.com/atdr/latex-build/issues/83)) ([c5bdd68](https://github.com/atdr/latex-build/commit/c5bdd6858660f17a98b95c31e07b9a63e0878cc9))
+* regenerate the package list when the TeX Live release or engine changes ([#82](https://github.com/atdr/latex-build/issues/82)) ([76bb812](https://github.com/atdr/latex-build/commit/76bb81289c9fc73bb289e82b44e5ea716e5ff886))
+
 ## [1.3.3](https://github.com/atdr/latex-build/compare/v1.3.2...v1.3.3) (2026-12-19)
 
 
