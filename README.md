@@ -63,11 +63,11 @@ Each build on the default branch is published as a release tagged `build-<short 
 
 ## The package list
 
-The first run generates `texlive-packages.txt` and commits it. After that, the list is regenerated and committed automatically when the compile is missing a file or program that a TeX Live package provides, or a font loaded by name with `fontspec`. That covers new packages, BibTeX styles, fonts and tools (such as `biber`) in the document, a new `root_file` and a new `engine`.
+The first run generates `texlive-packages.txt` and commits it. After that, the list is regenerated and committed automatically when the compile is missing a file or program that a TeX Live package provides, or a font loaded by name with `fontspec`. That covers new packages, BibTeX styles, fonts and tools (such as `biber`) in the document, and a new `root_file`.
 
-Run the workflow manually (Actions tab → the workflow → Run workflow) with its `update_packages` input ticked after changing `texlive_version`: package names differ between releases, so installing the old list can fail before anything compiles.
+The list also records what it was generated for, in a comment line such as `# TeX Live 2019, engine -xelatex`, and is regenerated when that no longer matches the build: after a change of `engine`, a change of `texlive_version`, or, with `latest`, once TeX Live moves to a new release. The release compared is the one actually installed, so a list generated with `latest` in 2026 still matches a later switch to `texlive_version: "2026"`. A list that cannot be installed at all (a package renamed in a new release, for example) is regenerated too, with a warning on the run. A list without that line, as written before this check existed, counts as matching until it is next regenerated.
 
-A manual run also drops packages the document no longer uses; automatic regeneration only happens on a failure, so they otherwise stay listed.
+To drop packages the document no longer uses, run the workflow manually (Actions tab → the workflow → Run workflow) with its `update_packages` input ticked. Automatic regeneration only happens when something above calls for it, so they otherwise stay listed.
 
 Where the branch does not accept direct pushes (a ruleset or branch protection requiring pull requests, as `main` often does), the new list is pushed to a new branch instead, and the run's summary links to open the pull request that merges it.
 

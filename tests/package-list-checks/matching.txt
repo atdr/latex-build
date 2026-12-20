@@ -1,0 +1,9 @@
+# Fixture for the list-matching job in ci.yml: tests/root-name on TeX Live
+# 2016, generated for that release and engine, so the build must not
+# regenerate it.
+# TeX Live 2016, engine -pdf
+amsfonts
+kpathsea
+latex
+latex-bin
+latexmk

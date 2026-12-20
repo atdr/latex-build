@@ -1,0 +1,9 @@
+# Fixture for the list-other-release job in ci.yml: tests/root-name on TeX
+# Live 2016. The list would install and compile, but names another release,
+# so the build must regenerate it.
+# TeX Live 2019, engine -pdf
+amsfonts
+kpathsea
+latex
+latex-bin
+latexmk

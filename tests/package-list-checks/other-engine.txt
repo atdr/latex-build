@@ -1,0 +1,9 @@
+# Fixture for the list-other-engine job in ci.yml: tests/root-name on TeX
+# Live 2016, which builds with -pdf. The list would install and compile,
+# but names another engine, so the build must regenerate it.
+# TeX Live 2016, engine -xelatex
+amsfonts
+kpathsea
+latex
+latex-bin
+latexmk
