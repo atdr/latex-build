@@ -59,7 +59,7 @@ updates:
 
 [`atdr/latex-boilerplate`](https://github.com/atdr/latex-boilerplate) is a template repository with both files in place.
 
-Each build on the default branch is published as a release tagged `build-<short SHA>` with the PDF attached. On other branches the PDF is attached to the workflow run as the `pdf` artifact.
+Each build on the default branch is published as a release tagged `build-<short SHA>` with the PDF attached. Its notes name the branch, the commit and the TeX Live release that built it, as a year (`TeX Live 2026`) also when `texlive_version` is `latest`. On other branches the PDF is attached to the workflow run as the `pdf` artifact.
 
 ## The package list
 
