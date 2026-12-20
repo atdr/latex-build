@@ -263,8 +263,9 @@ jobs:
       artifact_suffix: -version-override
 
   # system_packages reaches the runner's build: the document fails unless
-  # pygmentize is installed. Latest only, since apt does not depend on the
-  # TeX Live release.
+  # sl is installed, and no runner image ships it, so a run that stopped
+  # forwarding the input would fail. Latest only, since apt does not depend
+  # on the TeX Live release.
   system-packages:
     uses: ./.github/workflows/build.yml
     permissions:
@@ -278,7 +279,7 @@ jobs:
       publish_release: false
       fail_on_errors: true
       format_check: true
-      system_packages: python3-pygments
+      system_packages: sl
       artifact_suffix: -system-packages
 
   # install-system-packages.sh against a stub sudo: system_packages go to
