@@ -3,6 +3,11 @@ name: release-please
 on:
   push:
     branches: [main]
+  # Daily as well: an auto-merged Dependabot bump is pushed by GITHUB_TOKEN,
+  # which starts no push workflow. 04:47 UTC is off the top of the hour, when
+  # GitHub delays scheduled runs. A run with nothing new changes nothing.
+  schedule:
+    - cron: "47 4 * * *"
 
 permissions: {}
 
@@ -21,6 +26,9 @@ jobs:
       contents: write
       pull-requests: write
     steps:
+      # The release PR is opened with the default GITHUB_TOKEN, so its
+      # pull_request runs are created but held for "Approve and run". Branch
+      # protection requires them, so approve them before merging.
       - uses: googleapis/release-please-action@668c1de704f17c706ec89857d41bc761a4835d9a # v5.0.2
         id: release
       - name: Move major version tag
