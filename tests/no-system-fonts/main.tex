@@ -1,11 +1,15 @@
 % Built with system_fonts: false, so neither Arial (Microsoft's core fonts)
 % nor Ubuntu's Inconsolata may be there. Ghostscript still must be: the EPS
-% figure needs it.
+% figure needs it. The fonts are looked for by path: a name TeX cannot find
+% makes it search every font map, all of which would enter the package list.
 \documentclass{article}
-\usepackage{fontspec}
 \usepackage{graphicx}
-\IfFontExistsTF{Arial}{\errmessage{Arial is installed}}{}
-\IfFontExistsTF{Inconsolata}{\errmessage{Inconsolata is installed}}{}
+\IfFileExists{/usr/share/fonts/truetype/msttcorefonts/Arial.ttf}{
+  \errmessage{Arial is installed}
+}{}
+\IfFileExists{/usr/share/fonts/truetype/inconsolata/Inconsolata.otf}{
+  \errmessage{Inconsolata is installed}
+}{}
 \begin{document}
 An EPS figure:
 
