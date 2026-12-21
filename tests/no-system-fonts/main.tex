@@ -1,0 +1,14 @@
+% Built with system_fonts: false, so neither Arial (Microsoft's core fonts)
+% nor Ubuntu's Inconsolata may be there. Ghostscript still must be: the EPS
+% figure needs it.
+\documentclass{article}
+\usepackage{fontspec}
+\usepackage{graphicx}
+\IfFontExistsTF{Arial}{\errmessage{Arial is installed}}{}
+\IfFontExistsTF{Inconsolata}{\errmessage{Inconsolata is installed}}{}
+\begin{document}
+An EPS figure:
+
+% Paths are relative to the repository root, where latexmk runs
+\includegraphics{tests/eps-figure/figure.eps}
+\end{document}

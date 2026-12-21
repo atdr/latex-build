@@ -464,6 +464,23 @@ jobs:
       artifact_suffix: >-
         -system-fonts${{ matrix.engine }}-${{ matrix.texlive_version }}
 
+  # system_fonts: false leaves out the fonts, but not Ghostscript
+  no-system-fonts:
+    uses: ./.github/workflows/build.yml
+    permissions:
+      contents: write
+    with:
+      root_file: tests/no-system-fonts/main.tex
+      engine: -xelatex
+      texlive_version: latest
+      package_list: tests/no-system-fonts/texlive-packages.txt
+      commit_package_list: false
+      publish_release: false
+      fail_on_errors: true
+      format_check: true
+      system_fonts: false
+      artifact_suffix: -no-system-fonts
+
   # install-system-packages.sh against a stub sudo: system_packages go to
   # apt-get after the defaults, and a name that is not an apt package name
   # fails before anything is installed
@@ -596,6 +613,7 @@ jobs:
       - format_fails
       - missing_figure
       - missing_packages
+      - no-system-fonts
       - publish_release_stub
       - root_at_repo_root
       - shellcheck

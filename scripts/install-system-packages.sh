@@ -10,6 +10,9 @@
 # - Inconsolata: TeX Live's copy is the zi4 variant, whose family name is
 #   "Inconsolatazi4", so \setmonofont{Inconsolata} finds only this one.
 #
+# SYSTEM_FONTS=false (the system_fonts input) leaves out both sets of fonts.
+# Ghostscript is always installed: EPS figures need it under every engine.
+#
 # Then installs the caller's SYSTEM_PACKAGES (the system_packages input):
 # apt package names separated by whitespace. Each is checked against apt's
 # package name pattern before anything is installed, so the input cannot
@@ -56,13 +59,19 @@ state=/var/lib/update-notifier/package-data-downloads
 core_fonts=(Andale_Mono Arial Arial_Black Comic_Sans_MS Courier_New Georgia
   Impact Times_New_Roman Trebuchet_MS Verdana Webdings)
 
+packages=(fontconfig ghostscript)
+if [[ ${SYSTEM_FONTS:-true} == true ]]; then
+  packages+=(ttf-mscorefonts-installer fonts-inconsolata)
+fi
+
 # True when everything the install is for is in place
 installed() {
   local font
+  command -v gs > /dev/null || return 1
+  [[ ${SYSTEM_FONTS:-true} == true ]] || return 0
   for font in "${core_fonts[@]}"; do
     [[ -f "$fonts_dir/$font.ttf" ]] || return 1
   done
-  command -v gs > /dev/null || return 1
   # grep's own output is discarded rather than -q, so it never closes the
   # pipe early and fc-list never gets SIGPIPE under pipefail
   fc-list 2> /dev/null | grep -i inconsolata > /dev/null
@@ -77,8 +86,7 @@ install_packages() {
   # env rather than exporting it
   sudo env DEBIAN_FRONTEND=noninteractive apt-get update -q &&
     sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y -q \
-      --no-install-recommends "${reinstall[@]}" fontconfig ghostscript \
-      ttf-mscorefonts-installer fonts-inconsolata
+      --no-install-recommends "${reinstall[@]}" "${packages[@]}"
 }
 
 repair() {

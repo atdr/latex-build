@@ -92,6 +92,13 @@ on:
           separated by spaces (e.g. "python3-pygments fonts-noto-cjk")
         type: string
         default: ""
+      system_fonts:
+        description: >-
+          Install Microsoft's core fonts and Ubuntu's Inconsolata, which
+          Overleaf has; false skips both for a document that does not load
+          them by name
+        type: boolean
+        default: true
       artifact_suffix:
         description: Appended to artifact names, to keep them unique
         type: string
@@ -164,6 +171,7 @@ env:
   ANNOTATE_WARNINGS: ${{ inputs.annotate_warnings }}
   # Read by install-system-packages.sh, which checks each name
   SYSTEM_PACKAGES: ${{ inputs.system_packages }}
+  SYSTEM_FONTS: ${{ inputs.system_fonts }}
 
 # Read-only unless a job asks for more: build_latex and update_packages widen
 # it to publish and commit, and format, which only reads, keeps it. Callers
