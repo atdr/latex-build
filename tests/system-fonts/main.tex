@@ -1,0 +1,20 @@
+% Fonts from system_packages, loaded by name: Breip (fonts-breip), and
+% MathJax_Main (fonts-mathjax), whose directory under /usr/share/fonts is a
+% link to one outside it. Neither is in TeX Live. The document uses a package
+% only where it finds each font, so when the full TeX Live image that
+% regenerates the package list lacks a font, the list lacks that package and
+% the build on the runner, which has the font, fails.
+\documentclass{article}
+\usepackage{fontspec}
+\IfFontExistsTF{Breip}{
+  \usepackage{comment}
+  \newfontfamily\breip{Breip}
+}{\errmessage{Breip is missing}}
+\IfFontExistsTF{MathJax_Main}{
+  \usepackage{ulem}
+  \newfontfamily\mathjax{MathJax_Main}
+}{\errmessage{MathJax_Main is missing}}
+\begin{document}
+{\breip Breip, from fonts-breip.}
+{\mathjax MathJax Main, from fonts-mathjax.}
+\end{document}
