@@ -325,12 +325,12 @@ jobs:
             exit 1
           fi
 
-  # As missing_figure, with a package list that lacks one package the
-  # document needs: a font loaded by name, a BibTeX style, or a program
-  # that latexmk or one of its rules runs, as in a list generated before
-  # list-packages.sh recorded those. Each still produces a PDF, and must flag a missing package
-  # rather than publish it; the build matrix checks that the regenerated
-  # list then compiles cleanly.
+  # As missing_figure, with a package list that lacks one package the document
+  # needs: a font loaded by name, a BibTeX style, or a program that latexmk or
+  # one of its rules runs, as in a list generated before list-packages.sh
+  # recorded those. Each still produces a PDF, and must flag a missing package
+  # rather than publish it; the build matrix checks that the regenerated list
+  # then compiles cleanly.
   missing_packages:
     strategy:
       fail-fast: false
