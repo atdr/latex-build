@@ -1,0 +1,10 @@
+name: exp-inherit-not-granted
+on:
+  push:
+    branches: [claude/loving-mccarthy-xpzpj1]
+permissions: {}
+jobs:
+  call:
+    permissions:
+      contents: write
+    uses: ./.github/workflows/exp-callee-inherit.yml

@@ -1,0 +1,15 @@
+name: exp-callee-inherit
+on: workflow_call
+jobs:
+  main:
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: echo main ran
+  pr:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: echo "the permissions are under Set up job"

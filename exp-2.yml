@@ -1,0 +1,11 @@
+name: exp-skipped-granted
+on:
+  push:
+    branches: [claude/loving-mccarthy-xpzpj1]
+permissions: {}
+jobs:
+  call:
+    permissions:
+      contents: write
+      pull-requests: write
+    uses: ./.github/workflows/exp-callee-skipped.yml
