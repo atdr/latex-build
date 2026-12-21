@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 # Runs scripts/install-system-packages.sh against a stub sudo that records its
-# calls and does nothing, with the core fonts, gs and fc-list faked as
-# already in place: valid system_packages reach apt-get after the defaults,
-# and invalid names fail before anything is installed. Run from anywhere;
-# needs only bash.
+# calls and runs only mkdir and cp, with the core fonts, gs and fc-list faked:
+# valid system_packages reach apt-get after the defaults, invalid names fail
+# before anything is installed, system_fonts: false leaves the fonts out, core
+# fonts that do not arrive fail the install, and the font cache is filled only
+# with a whole set and spares the download when it holds one. Run from
+# anywhere; needs only bash.
 set -euo pipefail
 
 repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
@@ -11,13 +13,25 @@ script="$repo_root/scripts/install-system-packages.sh"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
-# Everything installed() checks for, so the first attempt counts
+# Everything the script checks for, so the first attempt counts
 export MSCOREFONTS_DIR="$work/fonts"
-mkdir "$MSCOREFONTS_DIR"
-for font in Andale_Mono Arial Arial_Black Comic_Sans_MS Courier_New Georgia \
-  Impact Times_New_Roman Trebuchet_MS Verdana Webdings; do
-  touch "$MSCOREFONTS_DIR/$font.ttf"
-done
+fonts="Andale_Mono Arial Arial_Black Arial_Bold Arial_Bold_Italic \
+  Arial_Italic Comic_Sans_MS Comic_Sans_MS_Bold Courier_New \
+  Courier_New_Bold Courier_New_Bold_Italic Courier_New_Italic Georgia \
+  Georgia_Bold Georgia_Bold_Italic Georgia_Italic Impact Times_New_Roman \
+  Times_New_Roman_Bold Times_New_Roman_Bold_Italic Times_New_Roman_Italic \
+  Trebuchet_MS Trebuchet_MS_Bold Trebuchet_MS_Bold_Italic \
+  Trebuchet_MS_Italic Verdana Verdana_Bold Verdana_Bold_Italic \
+  Verdana_Italic Webdings"
+# fill_fonts DIR: puts the whole set in DIR, as the installer leaves it
+fill_fonts() {
+  mkdir -p "$1"
+  for font in $fonts; do
+    echo font > "$1/$font.ttf"
+  done
+  ln -sf Arial.ttf "$1/arial.ttf"
+}
+fill_fonts "$MSCOREFONTS_DIR"
 mkdir "$work/bin"
 printf '#!/bin/sh\n' > "$work/bin/gs"
 printf '#!/bin/sh\necho Inconsolata.otf: Inconsolata\n' > "$work/bin/fc-list"
@@ -27,7 +41,10 @@ cat > "$work/bin/sudo" <<'STUB'
 #!/usr/bin/env bash
 printf '%q ' "$@" >> "$SUDO_LOG"
 echo >> "$SUDO_LOG"
+case "$1" in mkdir | cp) "$@" ;; esac
 STUB
+# The script waits between attempts
+printf '#!/bin/sh\n' > "$work/bin/sleep"
 chmod +x "$work/bin"/*
 
 export PATH="$work/bin:$PATH"
@@ -83,6 +100,86 @@ for bad in "-o APT::Get::Allow-Unauthenticated=true" "--reinstall" "Foo" \
     cat "$work/out.log"
   fi
 done
+
+no_fonts='env DEBIAN_FRONTEND=noninteractive apt-get install -y -q'
+no_fonts+=' --no-install-recommends fontconfig ghostscript '
+cached='env DEBIAN_FRONTEND=noninteractive apt-get install -y -q'
+cached+=' --no-install-recommends fontconfig ghostscript fonts-inconsolata '
+export GITHUB_OUTPUT="$work/output"
+
+# expect_cached NAME yes|no: whether the run said that it filled the cache
+expect_cached() {
+  local said=no
+  if grep -qx 'core_fonts_cached=true' "$GITHUB_OUTPUT"; then
+    said=yes
+  fi
+  if [ "$said" != "$2" ]; then
+    fail "$1: core_fonts_cached: $said, expected $2"
+  fi
+}
+
+# A whole set of installed fonts fills an empty cache, links included
+export CORE_FONTS_CACHE="$work/cache"
+: > "$GITHUB_OUTPUT"
+run_case "fill the cache" 0 ""
+expect_last_install "fill the cache" "$defaults"
+expect_cached "fill the cache" yes
+if ! diff -r "$MSCOREFONTS_DIR" "$CORE_FONTS_CACHE" ||
+  [ ! -L "$CORE_FONTS_CACHE/arial.ttf" ]; then
+  fail "fill the cache: the cache differs from the installed fonts"
+fi
+
+# That cache then replaces the installer and its download
+rm -r "$MSCOREFONTS_DIR"
+: > "$GITHUB_OUTPUT"
+run_case "use the cache" 0 ""
+expect_last_install "use the cache" "$cached"
+expect_cached "use the cache" no
+if ! diff -r "$MSCOREFONTS_DIR" "$CORE_FONTS_CACHE"; then
+  fail "use the cache: the installed fonts differ from the cache"
+fi
+
+# An incomplete cache is not used, but downloaded again and replaced
+rm "$CORE_FONTS_CACHE/Georgia_Italic.ttf"
+: > "$GITHUB_OUTPUT"
+run_case "incomplete cache" 0 ""
+expect_last_install "incomplete cache" "$defaults"
+expect_cached "incomplete cache" yes
+if [ ! -s "$CORE_FONTS_CACHE/Georgia_Italic.ttf" ]; then
+  fail "incomplete cache: the cache still lacks a font"
+fi
+
+# apt-get succeeds, as it does when SourceForge fails, but one face is not
+# there: an error naming it after three attempts, and nothing to cache
+rm -r "$CORE_FONTS_CACHE" "$MSCOREFONTS_DIR/Verdana_Bold.ttf"
+: > "$GITHUB_OUTPUT"
+run_case "missing core font" 1 ""
+expect_cached "missing core font" no
+if [ -e "$CORE_FONTS_CACHE" ]; then
+  fail "missing core font: an incomplete set was put in the cache"
+fi
+if [ "$(grep -c 'apt-get install' "$SUDO_LOG")" != 3 ]; then
+  fail "missing core font: not three attempts"
+fi
+if ! grep -q "^::error::.*Microsoft's core fonts (Verdana_Bold)" \
+  "$work/out.log"; then
+  fail "missing core font: no error naming the font"
+  cat "$work/out.log"
+fi
+
+# Without the system fonts, neither the fonts nor the cache matter, and
+# Ghostscript is still installed
+rm -r "$MSCOREFONTS_DIR"
+printf '#!/bin/sh\n' > "$work/bin/fc-list"
+: > "$GITHUB_OUTPUT"
+SYSTEM_FONTS=false run_case "system_fonts: false" 0 ""
+expect_last_install "system_fonts: false" "$no_fonts"
+expect_cached "system_fonts: false" no
+if [ -e "$MSCOREFONTS_DIR" ] || [ -e "$CORE_FONTS_CACHE" ]; then
+  fail "system_fonts: false: fonts were installed or cached"
+fi
+SYSTEM_FONTS=false run_case "system_fonts: false, a package" 0 "fonts-breip"
+expect_last_install "system_fonts: false, a package" "$extra fonts-breip "
 
 if [ "$failures" -gt 0 ]; then
   echo "$failures check(s) failed"

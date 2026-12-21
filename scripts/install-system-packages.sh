@@ -13,6 +13,13 @@
 # SYSTEM_FONTS=false (the system_fonts input) leaves out both sets of fonts.
 # Ghostscript is always installed: EPS figures need it under every engine.
 #
+# The core fonts are downloaded from SourceForge, the least reliable download
+# in the build. With CORE_FONTS_CACHE set to a directory (which build.yml
+# restores with actions/cache), they are copied from there when it holds the
+# whole set, without that download. Otherwise the downloaded fonts are copied
+# to it once all of them are in place, and the step output core_fonts_cached
+# is set to true, so that an incomplete set is never saved.
+#
 # Then installs the caller's SYSTEM_PACKAGES (the system_packages input):
 # apt package names separated by whitespace. Each is checked against apt's
 # package name pattern before anything is installed, so the input cannot
@@ -20,8 +27,8 @@
 #
 # Runs on the Ubuntu runner, where ttf-mscorefonts-installer is in
 # multiverse; the full TeX Live image's Debian has it only in contrib, which
-# is not enabled, so update_packages mounts the runner's copies into it
-# instead (see SYSTEM_FONT_DIRS in build.yml).
+# is not enabled, so update_packages mounts a copy of the runner's fonts into
+# it instead (see "List packages the document uses" in build.yml).
 set -euo pipefail
 
 # Debian policy's package name: lower case letters, digits, + - and ., at
@@ -54,27 +61,55 @@ sudo debconf-set-selections <<< \
 # attempt only counts when apt succeeded and every font is really there.
 fonts_dir=${MSCOREFONTS_DIR:-/usr/share/fonts/truetype/msttcorefonts}
 state=/var/lib/update-notifier/package-data-downloads
-# One file per cabinet (andale32.exe ... webdin32.exe), as the installer
-# names them (its msfonts.info lists the rest of the faces)
-core_fonts=(Andale_Mono Arial Arial_Black Comic_Sans_MS Courier_New Georgia
-  Impact Times_New_Roman Trebuchet_MS Verdana Webdings)
+# Every face, as the installer names them (its msfonts.info)
+core_fonts=(Andale_Mono Arial Arial_Black Arial_Bold Arial_Bold_Italic
+  Arial_Italic Comic_Sans_MS Comic_Sans_MS_Bold Courier_New Courier_New_Bold
+  Courier_New_Bold_Italic Courier_New_Italic Georgia Georgia_Bold
+  Georgia_Bold_Italic Georgia_Italic Impact Times_New_Roman
+  Times_New_Roman_Bold Times_New_Roman_Bold_Italic Times_New_Roman_Italic
+  Trebuchet_MS Trebuchet_MS_Bold Trebuchet_MS_Bold_Italic
+  Trebuchet_MS_Italic Verdana Verdana_Bold Verdana_Bold_Italic
+  Verdana_Italic Webdings)
+
+system_fonts=${SYSTEM_FONTS:-true}
+cache=${CORE_FONTS_CACHE:-}
+
+# Prints the core fonts that DIR lacks, separated by spaces
+missing_core_fonts() {
+  local font missing=()
+  for font in "${core_fonts[@]}"; do
+    # -s: a truncated copy can leave an empty file
+    [[ -s "$1/$font.ttf" ]] || missing+=("$font")
+  done
+  echo "${missing[*]}"
+}
 
 packages=(fontconfig ghostscript)
-if [[ ${SYSTEM_FONTS:-true} == true ]]; then
-  packages+=(ttf-mscorefonts-installer fonts-inconsolata)
+cached=false
+if [[ $system_fonts == true ]]; then
+  if [[ -n $cache && -d $cache && -z $(missing_core_fonts "$cache") ]]; then
+    echo "Using the cached core fonts"
+    sudo mkdir -p "$fonts_dir"
+    # Keeps the installer's links from Microsoft's file names (arial.ttf)
+    sudo cp -R "$cache/." "$fonts_dir/"
+    cached=true
+  else
+    packages+=(ttf-mscorefonts-installer)
+  fi
+  packages+=(fonts-inconsolata)
 fi
 
-# True when everything the install is for is in place
-installed() {
-  local font
-  command -v gs > /dev/null || return 1
-  [[ ${SYSTEM_FONTS:-true} == true ]] || return 0
-  for font in "${core_fonts[@]}"; do
-    [[ -f "$fonts_dir/$font.ttf" ]] || return 1
-  done
+# Prints what the install is for and is not in place; nothing when done
+missing() {
+  local fonts
+  command -v gs > /dev/null || echo "Ghostscript"
+  [[ $system_fonts == true ]] || return 0
   # grep's own output is discarded rather than -q, so it never closes the
   # pipe early and fc-list never gets SIGPIPE under pipefail
-  fc-list 2> /dev/null | grep -i inconsolata > /dev/null
+  fc-list 2> /dev/null | grep -i inconsolata > /dev/null ||
+    echo "Inconsolata"
+  fonts=$(missing_core_fonts "$fonts_dir")
+  [[ -z $fonts ]] || echo "Microsoft's core fonts ($fonts)"
 }
 
 install_packages() {
@@ -104,7 +139,8 @@ for ((attempt = 1; attempt <= attempts; attempt++)); do
   else
     apt_ok=false
   fi
-  if installed; then
+  absent=$(missing)
+  if [[ -z $absent ]]; then
     if [[ $apt_ok == false ]]; then
       echo "::warning::apt-get failed on attempt $attempt, but the system" \
         "packages are installed"
@@ -115,8 +151,14 @@ for ((attempt = 1; attempt <= attempts; attempt++)); do
     break
   fi
   if ((attempt == attempts)); then
-    echo "::error::Installing system packages failed after $attempts" \
-      "attempts"
+    message="Installing system packages failed after $attempts attempts."
+    message+=" Missing: ${absent//$'\n'/, }."
+    if [[ $absent == *"core fonts"* ]]; then
+      message+=" The core fonts are downloaded from SourceForge, which may be"
+      message+=" unavailable: run the job again later, or set system_fonts to"
+      message+=" false if the document does not use them."
+    fi
+    echo "::error::$message"
     exit 1
   fi
   echo "::warning::Installing system packages failed (attempt $attempt of" \
@@ -124,6 +166,13 @@ for ((attempt = 1; attempt <= attempts; attempt++)); do
   repair
   sleep $((attempt * 5))
 done
+
+if [[ -n $cache && $system_fonts == true && $cached == false ]]; then
+  # Only reached with every core font in place
+  rm -rf "$cache"
+  cp -R "$fonts_dir" "$cache"
+  echo "core_fonts_cached=true" >> "${GITHUB_OUTPUT:-/dev/null}"
+fi
 
 if ((${#extra_packages[@]} > 0)); then
   echo "Installing system_packages: ${extra_packages[*]}"
