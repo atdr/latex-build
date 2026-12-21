@@ -70,14 +70,18 @@ report_branch() {
   } >> "$GITHUB_STEP_SUMMARY"
 }
 
-# Whether the fetched list branch holds nothing but this workflow's own commit
-# on top of the branch built. The committer is checked as well as the author,
-# since amending keeps the author. GitHub counts the commits, as the checkout
-# is shallow; without an answer the branch is left alone.
-only_own_commit() {
-  [ "$(git log -1 --format='%an|%cn' "$1")" = "$bot|$bot" ] || return 1
-  [ "$(gh api "repos/$GITHUB_REPOSITORY/compare/$(git rev-parse \
-    "$commit~1")...$1" --jq .ahead_by)" = 1 ]
+# How many commits $1 has that the commit built does not. GitHub counts them,
+# as the checkout is shallow; empty if it gives no answer.
+commits_ahead() {
+  gh api "repos/$GITHUB_REPOSITORY/compare/$(git rev-parse "$commit~1")...$1" \
+    --jq .ahead_by || true
+}
+
+# Whether $1 is this workflow's own commit, changing the list alone. The
+# committer is checked as well as the author, since amending keeps the author.
+is_own_commit() {
+  [ "$(git log -1 --format='%an|%cn' "$1")" = "$bot|$bot" ] \
+    && git diff --quiet "$1~1" "$1" -- . ":(exclude)$PACKAGE_LIST"
 }
 
 # One branch for each branch built and package list, reused by every run until
@@ -85,7 +89,7 @@ only_own_commit() {
 # caller that builds several documents calls this workflow once per document,
 # and each list needs a branch of its own.
 push_to_list_branch() {
-  local list branch ref lease
+  local list branch ref lease ahead note
   list=$(printf '%s' "$PACKAGE_LIST" | git hash-object --stdin | cut -c1-7)
   branch="chore/update-texlive-packages-${GITHUB_REF_NAME}-$list"
   ref="refs/heads/$branch"
@@ -95,12 +99,16 @@ push_to_list_branch() {
     # A failed fetch counts as no branch: the empty lease then refuses the
     # push if there is one after all
     lease=
+    note=
     if git fetch --quiet "$remote" "$ref" 2> /dev/null; then
       lease=$(git rev-parse FETCH_HEAD)
+      ahead=$(commits_ahead "$lease")
       # The same list, from the same starting point, needs no new commit. If
       # the branch built has changed its own list since, the old commit would
-      # conflict with it, so that one is replaced.
-      if git diff --quiet "$commit" "$lease" -- "$PACKAGE_LIST" \
+      # conflict with it, so that one is replaced. So is one already merged
+      # (and since reverted), which leaves nothing to open a pull request for.
+      if [ "$ahead" != 0 ] \
+        && git diff --quiet "$commit" "$lease" -- "$PACKAGE_LIST" \
         && git diff --quiet "$commit~1" "$lease~1" -- "$PACKAGE_LIST"; then
         echo "package_list_branch=$branch" >> "${GITHUB_OUTPUT:-/dev/null}"
         report_branch "$branch" "\`$branch\` already has the new package list."
@@ -112,15 +120,20 @@ push_to_list_branch() {
         report_branch "$branch" "The new package list was not pushed, since \`$branch\` was made from a later commit."
         return
       fi
-      if ! only_own_commit "$lease"; then
+      # Nothing is lost with a branch already merged. Otherwise it must be
+      # exactly one commit ahead, and that one this workflow's.
+      if [ "$ahead" != 0 ] \
+        && { [ "$ahead" != 1 ] || ! is_own_commit "$lease"; }; then
         report_branch "$branch" "The new package list was not pushed, since \`$branch\` may have changes that this workflow did not make. Merge or delete that branch."
         return
       fi
+      # A push made with this token starts no workflow
+      note=" If its pull request is already open, close and reopen it to run its checks."
     fi
 
     if push "$commit:$ref" "--force-with-lease=$ref:$lease"; then
       echo "package_list_branch=$branch" >> "${GITHUB_OUTPUT:-/dev/null}"
-      report_branch "$branch" "The new package list was pushed to \`$branch\`."
+      report_branch "$branch" "The new package list was pushed to \`$branch\`.$note"
       return
     fi
     refused_by_rule && break

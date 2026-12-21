@@ -334,6 +334,8 @@ echo minted >> "$dir/work/$list"
 change_list
 run_script
 expect_list_branch "$(remote_rev main)"
+grep -qF "close and reopen it" "$dir/summary" \
+  || fail "the summary does not say how to run an open pull request's checks"
 
 # The same list again, after main changed its own, is based on the new one:
 # the old commit would conflict with it
@@ -352,15 +354,20 @@ expect_list_branch "$(remote_rev main)"
 # A person's change on the branch is never overwritten, even once main has
 # moved on: a commit of their own, the workflow's commit amended, which keeps
 # its author, or a commit with the workflow's own on top, as a run on that
-# branch would add
-for edit in commit amend below; do
+# branch would add. Nor is another file that some other automation changed
+# under the same name as the workflow.
+for edit in commit amend below bot; do
   setup "refused-person-$edit"
   refuse_pushes GH013 refs/heads/main
   change_list
   run_script
   git clone --quiet --branch "$list_branch" "$dir/remote.git" "$dir/person"
   echo by-hand >> "$dir/person/$list"
-  if [ "$edit" = amend ]; then
+  if [ "$edit" = bot ]; then
+    echo by-bot >> "$dir/person/README.md"
+    git -C "$dir/person" -c user.name='github-actions[bot]' \
+      commit --quiet -a --amend --no-edit
+  elif [ "$edit" = amend ]; then
     git -C "$dir/person" commit --quiet -a --amend --no-edit
   else
     git -C "$dir/person" commit --quiet -am "Add a package"
@@ -384,6 +391,42 @@ for edit in commit amend below; do
   expect_named_branch
   expect_no_output
 done
+
+# A list branch kept after its pull request was merged with a merge commit has
+# nothing to lose, so it takes the next list
+setup refused-merged-branch
+refuse_pushes GH013 refs/heads/main
+change_list
+run_script
+rm "$dir/remote.git/hooks/pre-receive"
+git -C "$dir/seed" fetch --quiet origin
+git -C "$dir/seed" merge --quiet --no-ff -m "Merge" "origin/$list_branch"
+git -C "$dir/seed" push --quiet origin main
+refuse_pushes GH013 refs/heads/main
+new_run --depth=1 --no-local
+change_list
+run_script
+expect_list_branch "$(remote_rev main)"
+
+# The same, with the merge then reverted: the old list again is a new commit,
+# since the merged one could not be proposed again
+setup refused-reverted-list
+refuse_pushes GH013 refs/heads/main
+change_list
+run_script
+merged=$(remote_rev "$list_branch")
+rm "$dir/remote.git/hooks/pre-receive"
+git -C "$dir/seed" fetch --quiet origin
+git -C "$dir/seed" merge --quiet --no-ff -m "Merge" "origin/$list_branch"
+git -C "$dir/seed" revert --no-edit -m 1 HEAD > /dev/null
+git -C "$dir/seed" push --quiet origin main
+refuse_pushes GH013 refs/heads/main
+new_run --depth=1 --no-local
+change_list
+run_script
+[ "$(remote_rev "$list_branch")" != "$merged" ] \
+  || fail "the branch still has the merged commit"
+expect_list_branch "$(remote_rev main)"
 
 # Another run that pushes between this one's fetch and push: this one looks
 # again, and replaces the list if it is an older commit's. The hook moves the
