@@ -44,9 +44,9 @@ refused_by_rule() {
   grep -E 'GH013|GH006' "$err" > /dev/null
 }
 
-# The open pull request from branch $1, or the page that opens one. The token
-# can read pull requests only in a public repository or where the caller
-# grants it; elsewhere the compare page links to an open one anyway.
+# The open pull request from branch $1, or the page that opens one. The job's
+# token can read pull requests only in a public repository; in a private one
+# this is always the compare page, which links to an open one itself.
 pull_request_url() {
   local url
   url=$(gh api --method GET "repos/$GITHUB_REPOSITORY/pulls" \
@@ -70,48 +70,62 @@ report_branch() {
   } >> "$GITHUB_STEP_SUMMARY"
 }
 
+# Whether the fetched list branch holds nothing but this workflow's own commit
+# on top of the branch built. The committer is checked as well as the author,
+# since amending keeps the author. GitHub counts the commits, as the checkout
+# is shallow; without an answer the branch is left alone.
+only_own_commit() {
+  [ "$(git log -1 --format='%an|%cn' "$1")" = "$bot|$bot" ] || return 1
+  [ "$(gh api "repos/$GITHUB_REPOSITORY/compare/$(git rev-parse \
+    "$commit~1")...$1" --jq .ahead_by)" = 1 ]
+}
+
 # One branch for each branch built and package list, reused by every run until
 # its pull request is merged. The list's path is part of the name since a
 # caller that builds several documents calls this workflow once per document,
 # and each list needs a branch of its own.
 push_to_list_branch() {
-  local list branch ref lease=
+  local list branch ref lease
   list=$(printf '%s' "$PACKAGE_LIST" | git hash-object --stdin | cut -c1-7)
   branch="chore/update-texlive-packages-${GITHUB_REF_NAME}-$list"
   ref="refs/heads/$branch"
 
-  # A failed fetch counts as no branch: the empty lease below then refuses
-  # the push if there is one after all
-  if git fetch --quiet "$remote" "$ref" 2> /dev/null; then
-    lease=$(git rev-parse FETCH_HEAD)
-    # The same list, from the same starting point, needs no new commit. If
-    # the branch built has changed its own list since, the old commit would
-    # conflict with it, so that one is replaced.
-    if git diff --quiet "$commit" FETCH_HEAD -- "$PACKAGE_LIST" \
-      && git diff --quiet "$commit~1" FETCH_HEAD~1 -- "$PACKAGE_LIST"; then
-      echo "package_list_branch=$branch" >> "${GITHUB_OUTPUT:-/dev/null}"
-      report_branch "$branch" "\`$branch\` already has the new package list."
-      return
+  # Again when another run pushes between the fetch and the push
+  for _ in 1 2 3; do
+    # A failed fetch counts as no branch: the empty lease then refuses the
+    # push if there is one after all
+    lease=
+    if git fetch --quiet "$remote" "$ref" 2> /dev/null; then
+      lease=$(git rev-parse FETCH_HEAD)
+      # The same list, from the same starting point, needs no new commit. If
+      # the branch built has changed its own list since, the old commit would
+      # conflict with it, so that one is replaced.
+      if git diff --quiet "$commit" "$lease" -- "$PACKAGE_LIST" \
+        && git diff --quiet "$commit~1" "$lease~1" -- "$PACKAGE_LIST"; then
+        echo "package_list_branch=$branch" >> "${GITHUB_OUTPUT:-/dev/null}"
+        report_branch "$branch" "\`$branch\` already has the new package list."
+        return
+      fi
+      # A slower run of an older commit must not undo a newer one's list
+      if [ "$(git rev-parse "$commit~1")" != "$(git rev-parse "$lease~1")" ] \
+        && git merge-base --is-ancestor "$commit~1" "$lease~1"; then
+        report_branch "$branch" "The new package list was not pushed, since \`$branch\` was made from a later commit."
+        return
+      fi
+      if ! only_own_commit "$lease"; then
+        report_branch "$branch" "The new package list was not pushed, since \`$branch\` may have changes that this workflow did not make. Merge or delete that branch."
+        return
+      fi
     fi
-    # Only this workflow's own commit may be overwritten
-    if [ "$(git log -1 --format=%an FETCH_HEAD)" != "$bot" ]; then
-      report_branch "$branch" "The new package list was not pushed, since \`$branch\` has a commit that this workflow did not make. Merge or delete that branch."
-      return
-    fi
-    # A slower run of an older commit must not undo a newer one's list
-    if [ "$(git rev-parse "$commit~1")" != "$(git rev-parse FETCH_HEAD~1)" ] \
-      && git merge-base --is-ancestor "$commit~1" FETCH_HEAD~1; then
-      report_branch "$branch" "The new package list was not pushed, since \`$branch\` has one from a later commit."
-      return
-    fi
-  fi
 
-  if ! push "$commit:$ref" "--force-with-lease=$ref:$lease"; then
-    warn "${GITHUB_REF_NAME} does not accept direct pushes, and pushing the package list to $branch failed too."
-    return
-  fi
-  echo "package_list_branch=$branch" >> "${GITHUB_OUTPUT:-/dev/null}"
-  report_branch "$branch" "The new package list was pushed to \`$branch\`."
+    if push "$commit:$ref" "--force-with-lease=$ref:$lease"; then
+      echo "package_list_branch=$branch" >> "${GITHUB_OUTPUT:-/dev/null}"
+      report_branch "$branch" "The new package list was pushed to \`$branch\`."
+      return
+    fi
+    refused_by_rule && break
+  done
+  warn "${GITHUB_REF_NAME} does not accept direct pushes, and pushing the package list to $branch failed too."
 }
 
 # Fully qualified, so a tag with the branch's name can never be the target

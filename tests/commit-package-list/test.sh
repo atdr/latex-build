@@ -21,11 +21,19 @@ list_branch="chore/update-texlive-packages-main-$hash"
 root=$(mktemp -d)
 trap 'rm -rf "$root"' EXIT
 
-# Stands in for the gh call that looks up an open pull request: prints
-# $PULL_REQUEST, or fails without one, as a token that cannot read them does
+# Stands in for the script's two gh calls. Counts the commits between two as
+# GitHub does, from the bare repository. Looking up an open pull request
+# prints $PULL_REQUEST, or fails without one, as a token that cannot read
+# them does.
 mkdir "$root/bin"
 cat > "$root/bin/gh" << 'EOF'
 #!/usr/bin/env bash
+case "$2" in
+  repos/owner/repo/compare/*)
+    git -C "$REMOTE" rev-list --count "${2##*/}" --right-only
+    exit
+    ;;
+esac
 [ -n "${PULL_REQUEST:-}" ] || exit 1
 echo "$*" > "$GH_ARGS"
 echo "$PULL_REQUEST"
@@ -129,6 +137,7 @@ run_script() {
     env PACKAGE_LIST="$list" GH_TOKEN="$token" \
       GITHUB_REPOSITORY="$repository" GITHUB_REF_NAME=main \
       PATH="$root/bin:$PATH" GH_ARGS="$dir/gh-args" \
+      REMOTE="$dir/remote.git" \
       GITHUB_SERVER_URL=https://github.com \
       GITHUB_STEP_SUMMARY="$dir/summary" GITHUB_OUTPUT="$dir/output" \
       RUNNER_TEMP="$dir/runner-temp" \
@@ -340,23 +349,72 @@ cp "$dir/expected-list" "$dir/work/$list"
 run_script
 expect_list_branch "$(remote_rev main)"
 
-# A person's commit on the branch is never overwritten
-setup refused-edited-branch
+# A person's change on the branch is never overwritten, even once main has
+# moved on: a commit of their own, the workflow's commit amended, which keeps
+# its author, or a commit with the workflow's own on top, as a run on that
+# branch would add
+for edit in commit amend below; do
+  setup "refused-person-$edit"
+  refuse_pushes GH013 refs/heads/main
+  change_list
+  run_script
+  git clone --quiet --branch "$list_branch" "$dir/remote.git" "$dir/person"
+  echo by-hand >> "$dir/person/$list"
+  if [ "$edit" = amend ]; then
+    git -C "$dir/person" commit --quiet -a --amend --no-edit
+  else
+    git -C "$dir/person" commit --quiet -am "Add a package"
+  fi
+  if [ "$edit" = below ]; then
+    echo by-bot >> "$dir/person/$list"
+    git -C "$dir/person" -c user.name='github-actions[bot]' \
+      commit --quiet -am "chore: update TeX Live package list"
+  fi
+  git -C "$dir/person" push --quiet --force origin \
+    "HEAD:refs/heads/$list_branch"
+  edited=$(remote_rev "$list_branch")
+  rm "$dir/remote.git/hooks/pre-receive"
+  push_other_change README.md "Edited meanwhile"
+  refuse_pushes GH013 refs/heads/main
+  new_run --depth=1 --no-local
+  echo minted >> "$dir/work/$list"
+  run_script
+  [ "$(remote_rev "$list_branch")" = "$edited" ] \
+    || fail "a person's change was overwritten"
+  expect_named_branch
+  expect_no_output
+done
+
+# Another run that pushes between this one's fetch and push: this one looks
+# again, and replaces the list if it is an older commit's. The hook moves the
+# branch during the first push, whose lease is then stale.
+setup refused-race
 refuse_pushes GH013 refs/heads/main
 change_list
 run_script
-git clone --quiet --branch "$list_branch" "$dir/remote.git" "$dir/person"
-echo by-hand >> "$dir/person/$list"
-git -C "$dir/person" commit --quiet -am "Add a package"
-git -C "$dir/person" push --quiet origin "HEAD:refs/heads/$list_branch"
-edited=$(remote_rev "$list_branch")
-new_run
+older=$(remote_rev "$list_branch")
+git -C "$dir/remote.git" update-ref -d "refs/heads/$list_branch"
+rm "$dir/remote.git/hooks/pre-receive"
+push_other_change README.md "Edited meanwhile"
+cat > "$dir/remote.git/hooks/pre-receive" << EOF
+#!/usr/bin/env bash
+read -r _ _ ref
+if [ "\$ref" = refs/heads/main ]; then
+  echo "error: GH013: Repository rule violations found for \$ref." >&2
+  exit 1
+fi
+if [ ! -e "$dir/raced" ]; then
+  touch "$dir/raced"
+  env -u GIT_QUARANTINE_PATH git update-ref "\$ref" "$older"
+fi
+EOF
+chmod +x "$dir/remote.git/hooks/pre-receive"
+new_run --depth=1 --no-local
 echo minted >> "$dir/work/$list"
+change_list
 run_script
-[ "$(remote_rev "$list_branch")" = "$edited" ] \
-  || fail "a person's commit was overwritten"
-expect_named_branch
-expect_no_output
+[ -e "$dir/raced" ] || fail "the other run never pushed"
+expect_list_branch "$(remote_rev main)"
 
 # A slower run of an older commit keeps the list of a newer commit's run
 setup refused-older-run
