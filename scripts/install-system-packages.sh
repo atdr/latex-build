@@ -168,10 +168,13 @@ for ((attempt = 1; attempt <= attempts; attempt++)); do
 done
 
 if [[ -n $cache && $system_fonts == true && $cached == false ]]; then
-  # Only reached with every core font in place
-  rm -rf "$cache"
-  cp -R "$fonts_dir" "$cache"
-  echo "core_fonts_cached=true" >> "${GITHUB_OUTPUT:-/dev/null}"
+  # Only reached with every core font in place. The fonts are installed by
+  # now, so a copy that fails costs later builds the download, not this one
+  if rm -rf "$cache" && cp -R "$fonts_dir" "$cache"; then
+    echo "core_fonts_cached=true" >> "${GITHUB_OUTPUT:-/dev/null}"
+  else
+    echo "::warning::The core fonts could not be copied for the cache"
+  fi
 fi
 
 if ((${#extra_packages[@]} > 0)); then

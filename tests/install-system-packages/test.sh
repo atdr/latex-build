@@ -149,6 +149,14 @@ if [ ! -s "$CORE_FONTS_CACHE/Georgia_Italic.ttf" ]; then
   fail "incomplete cache: the cache still lacks a font"
 fi
 
+# A cache that cannot be written costs only the caching: system_packages are
+# still installed
+: > "$GITHUB_OUTPUT"
+CORE_FONTS_CACHE="$work/no/such/cache" \
+  run_case "unwritable cache" 0 "fonts-breip"
+expect_last_install "unwritable cache" "$extra fonts-breip "
+expect_cached "unwritable cache" no
+
 # apt-get succeeds, as it does when SourceForge fails, but one face is not
 # there: an error naming it after three attempts, and nothing to cache
 rm -r "$CORE_FONTS_CACHE" "$MSCOREFONTS_DIR/Verdana_Bold.ttf"
