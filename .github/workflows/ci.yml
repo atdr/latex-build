@@ -440,6 +440,30 @@ jobs:
       system_packages: sl
       artifact_suffix: -system-packages
 
+  # Fonts from system_packages must be visible in the full TeX Live image,
+  # or the regenerated list lacks what the document uses with them
+  system-fonts:
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [-xelatex, -lualatex]
+        texlive_version: ["2016", latest]
+    uses: ./.github/workflows/build.yml
+    permissions:
+      contents: write
+    with:
+      root_file: tests/system-fonts/main.tex
+      engine: ${{ matrix.engine }}
+      texlive_version: ${{ matrix.texlive_version }}
+      package_list: tests/system-fonts/texlive-packages.txt
+      commit_package_list: false
+      publish_release: false
+      fail_on_errors: true
+      format_check: true
+      system_packages: fonts-breip fonts-mathjax
+      artifact_suffix: >-
+        -system-fonts${{ matrix.engine }}-${{ matrix.texlive_version }}
+
   # install-system-packages.sh against a stub sudo: system_packages go to
   # apt-get after the defaults, and a name that is not an apt package name
   # fails before anything is installed
@@ -575,6 +599,7 @@ jobs:
       - publish_release_stub
       - root_at_repo_root
       - shellcheck
+      - system-fonts
       - system-packages
       - system_packages_check
       - system_packages_retry

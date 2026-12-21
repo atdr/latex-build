@@ -164,11 +164,6 @@ env:
   ANNOTATE_WARNINGS: ${{ inputs.annotate_warnings }}
   # Read by install-system-packages.sh, which checks each name
   SYSTEM_PACKAGES: ${{ inputs.system_packages }}
-  # Installed by install-system-packages.sh on the runner; mounted read-only
-  # into the full TeX Live image, which cannot install them itself
-  SYSTEM_FONT_DIRS: >-
-    /usr/share/fonts/truetype/msttcorefonts
-    /usr/share/fonts/truetype/inconsolata
 
 # Read-only unless a job asks for more: build_latex and update_packages widen
 # it to publish and commit, and format, which only reads, keeps it. Callers
@@ -389,13 +384,18 @@ jobs:
         env:
           IMAGE: ${{ steps.texlive.outputs.image }}
         run: |
-          mounts=()
-          for dir in $SYSTEM_FONT_DIRS; do
-            mounts+=(-v "$dir:$dir:ro")
-          done
+          # Every font on the runner, with links resolved: some packages link
+          # to files outside /usr/share/fonts. A dangling link only warns.
+          fonts="$RUNNER_TEMP/system-fonts"
+          cp -rL /usr/share/fonts "$fonts" ||
+            echo "::warning::Some system fonts could not be copied"
+          # Not mounted over the image's own /usr/share/fonts, whose fonts its
+          # Ghostscript needs. /usr/local/share/fonts is empty there, and is
+          # in fontconfig's main file, the only one TeX Live 2016's
+          # luaotfload reads.
           docker run --rm -v "$PWD:/workdir" -w /workdir \
             -v "$LATEX_BUILD:/latex-build:ro" \
-            "${mounts[@]}" \
+            -v "$fonts:/usr/local/share/fonts:ro" \
             -e ROOT_FILE -e ENGINE -e PACKAGE_LIST \
             "texlive/texlive:$IMAGE" /latex-build/scripts/list-packages.sh
           # Remove the full build's outputs (owned by the container's root
