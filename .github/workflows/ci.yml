@@ -537,9 +537,99 @@ jobs:
       system_packages: sl
       artifact_suffix: -system-packages
 
-  # install-system-packages.sh against a stub sudo: system_packages go to
-  # apt-get after the defaults, and a name that is not an apt package name
-  # fails before anything is installed
+  # Fonts from system_packages must be visible in the full TeX Live image,
+  # or the regenerated list lacks what the document uses with them
+  system-fonts:
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [-xelatex, -lualatex]
+        texlive_version: ["2016", latest]
+    uses: ./.github/workflows/build.yml
+    permissions:
+      contents: write
+    with:
+      root_file: tests/system-fonts/main.tex
+      engine: ${{ matrix.engine }}
+      texlive_version: ${{ matrix.texlive_version }}
+      package_list: tests/system-fonts/texlive-packages.txt
+      commit_package_list: false
+      publish_release: false
+      fail_on_errors: true
+      format_check: true
+      system_packages: fonts-breip fonts-mathjax
+      artifact_suffix: >-
+        -system-fonts${{ matrix.engine }}-${{ matrix.texlive_version }}
+
+  # system_fonts: false leaves out the fonts, but not Ghostscript
+  no-system-fonts:
+    uses: ./.github/workflows/build.yml
+    permissions:
+      contents: write
+    with:
+      root_file: tests/no-system-fonts/main.tex
+      engine: -xelatex
+      texlive_version: latest
+      package_list: tests/no-system-fonts/texlive-packages.txt
+      commit_package_list: false
+      publish_release: false
+      fail_on_errors: true
+      format_check: true
+      system_fonts: false
+      artifact_suffix: -no-system-fonts
+
+  # The core fonts with SourceForge out of reach: a filled cache is enough,
+  # and without one the install must fail and name the fonts, although
+  # apt-get itself succeeds
+  core_fonts_cache:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CORE_FONTS: /usr/share/fonts/truetype/msttcorefonts
+    steps:
+      - name: Set up Git repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Fill the cache directory
+        id: fill
+        env:
+          CORE_FONTS_CACHE: ${{ runner.temp }}/core-fonts
+        run: scripts/install-system-packages.sh
+      - name: Remove the fonts and block SourceForge
+        env:
+          CACHED: ${{ steps.fill.outputs.core_fonts_cached }}
+        run: |
+          if [ "$CACHED" != true ]; then
+            echo "::error::the cache directory was not filled"
+            exit 1
+          fi
+          sudo apt-get purge -y -q ttf-mscorefonts-installer
+          sudo rm -rf "$CORE_FONTS"
+          echo "127.0.0.1 downloads.sourceforge.net" |
+            sudo tee -a /etc/hosts
+      - name: Check that the cache is enough
+        env:
+          CORE_FONTS_CACHE: ${{ runner.temp }}/core-fonts
+        run: |
+          scripts/install-system-packages.sh
+          diff -r "$CORE_FONTS_CACHE" "$CORE_FONTS"
+          fc-list | grep "$CORE_FONTS/Arial.ttf"
+          sudo rm -rf "$CORE_FONTS"
+      - name: Check that fonts that do not arrive fail the install
+        run: |
+          if scripts/install-system-packages.sh > install.log 2>&1; then
+            cat install.log
+            echo "::error::the install passed without the core fonts"
+            exit 1
+          fi
+          # Not shown as is: its ::error:: line would annotate this run
+          sed 's/^::/  /' install.log
+          grep -q "^::error::.*Microsoft's core fonts (.*Arial" install.log
+
+  # install-system-packages.sh against a stub sudo: what reaches apt-get for
+  # system_packages and system_fonts, a name that is not an apt package name,
+  # core fonts that do not arrive, and the font cache
   system_packages_check:
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -662,6 +752,7 @@ jobs:
       - check_list_checks
       - check_package_list
       - commit_package_list
+      - core_fonts_cache
       - list-headerless
       - list-matching
       - list-other-engine
@@ -670,10 +761,12 @@ jobs:
       - format_fails
       - missing_figure
       - missing_packages
+      - no-system-fonts
       - own_latexmkrc
       - publish_release_stub
       - root_at_repo_root
       - shellcheck
+      - system-fonts
       - system-packages
       - system_packages_check
       - system_packages_retry

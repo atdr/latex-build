@@ -92,6 +92,13 @@ on:
           separated by spaces (e.g. "python3-pygments fonts-noto-cjk")
         type: string
         default: ""
+      system_fonts:
+        description: >-
+          Install Microsoft's core fonts and Ubuntu's Inconsolata, which
+          Overleaf has; false skips both for a document that does not load
+          them by name
+        type: boolean
+        default: true
       artifact_suffix:
         description: Appended to artifact names, to keep them unique
         type: string
@@ -164,11 +171,7 @@ env:
   ANNOTATE_WARNINGS: ${{ inputs.annotate_warnings }}
   # Read by install-system-packages.sh, which checks each name
   SYSTEM_PACKAGES: ${{ inputs.system_packages }}
-  # Installed by install-system-packages.sh on the runner; mounted read-only
-  # into the full TeX Live image, which cannot install them itself
-  SYSTEM_FONT_DIRS: >-
-    /usr/share/fonts/truetype/msttcorefonts
-    /usr/share/fonts/truetype/inconsolata
+  SYSTEM_FONTS: ${{ inputs.system_fonts }}
 
 # Read-only unless a job asks for more: build_latex and update_packages widen
 # it to publish and commit, and format, which only reads, keeps it. Callers
@@ -261,14 +264,36 @@ jobs:
         run: &name_release |
           year=$("$LATEX_BUILD/scripts/texlive-year.sh")
           echo "TEXLIVE=TeX Live $year" >> "$GITHUB_ENV"
+      - name: Restore core fonts
+        if: >-
+          ${{ inputs.system_fonts && !steps.check.outputs.update_packages
+          && !steps.installed.outputs.update_packages }}
+        # Only spares a download, so a cache that is unavailable does no harm
+        continue-on-error: true
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: &core_fonts
+          path: ${{ runner.temp }}/core-fonts
+          # The fonts have not changed since 2002; raise the number if what
+          # install-system-packages.sh stores does
+          key: latex-build-core-fonts-1
       - name: Set up system packages and fonts
+        id: system
         if: >-
           ${{ !steps.check.outputs.update_packages
           && !steps.installed.outputs.update_packages }}
+        env: &core_fonts_cache
+          CORE_FONTS_CACHE: ${{ runner.temp }}/core-fonts
         run: |
           "$LATEX_BUILD/scripts/install-system-packages.sh"
           "$LATEX_BUILD/scripts/setup-fonts.sh"
           "$LATEX_BUILD/scripts/setup-rungs.sh"
+      - name: Save core fonts
+        # Before the compile, so that nothing a document runs can change
+        # what later builds restore
+        if: ${{ steps.system.outputs.core_fonts_cached }}
+        continue-on-error: true
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: *core_fonts
       - name: Compile LaTeX document
         id: compile
         if: >-
@@ -372,10 +397,23 @@ jobs:
         env:
           REF: ${{ inputs.build_ref || job.workflow_sha }}
         run: *fetch
+      - name: Restore core fonts
+        if: ${{ inputs.system_fonts }}
+        continue-on-error: true
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: *core_fonts
       - name: Install system packages
+        id: system
         # On the runner, where the packages are available; the fonts are
         # mounted into the full TeX Live image below, which has Ghostscript
+        env: *core_fonts_cache
         run: '"$LATEX_BUILD/scripts/install-system-packages.sh"'
+      - name: Save core fonts
+        # Before the compile, as in build_latex
+        if: ${{ steps.system.outputs.core_fonts_cached }}
+        continue-on-error: true
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: *core_fonts
       - name: Select TeX Live release
         id: texlive
         env:
@@ -389,13 +427,18 @@ jobs:
         env:
           IMAGE: ${{ steps.texlive.outputs.image }}
         run: |
-          mounts=()
-          for dir in $SYSTEM_FONT_DIRS; do
-            mounts+=(-v "$dir:$dir:ro")
-          done
+          # Every font on the runner, with links resolved: some packages link
+          # to files outside /usr/share/fonts. A dangling link only warns.
+          fonts="$RUNNER_TEMP/system-fonts"
+          cp -RL /usr/share/fonts "$fonts" ||
+            echo "::warning::Some system fonts could not be copied"
+          # Not mounted over the image's own /usr/share/fonts, whose fonts its
+          # Ghostscript needs. /usr/local/share/fonts is empty there, and is
+          # in fontconfig's main file, the only one TeX Live 2016's
+          # luaotfload reads.
           docker run --rm -v "$PWD:/workdir" -w /workdir \
             -v "$LATEX_BUILD:/latex-build:ro" \
-            "${mounts[@]}" \
+            -v "$fonts:/usr/local/share/fonts:ro" \
             -e ROOT_FILE -e ENGINE -e PACKAGE_LIST \
             "texlive/texlive:$IMAGE" /latex-build/scripts/list-packages.sh
           # Remove the full build's outputs (owned by the container's root
