@@ -430,7 +430,7 @@ jobs:
           # Every font on the runner, with links resolved: some packages link
           # to files outside /usr/share/fonts. A dangling link only warns.
           fonts="$RUNNER_TEMP/system-fonts"
-          cp -rL /usr/share/fonts "$fonts" ||
+          cp -RL /usr/share/fonts "$fonts" ||
             echo "::warning::Some system fonts could not be copied"
           # Not mounted over the image's own /usr/share/fonts, whose fonts its
           # Ghostscript needs. /usr/local/share/fonts is empty there, and is
