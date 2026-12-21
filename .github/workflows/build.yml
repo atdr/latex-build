@@ -158,8 +158,8 @@ on:
           ${{ jobs.update_packages.outputs.package_list_updated || 'false' }}
       package_list_branch:
         description: >-
-          The new branch the package list was pushed to, where the branch
-          built refuses direct pushes (empty otherwise)
+          The branch that holds the new package list, where the branch built
+          refuses direct pushes (empty otherwise)
         value: ${{ jobs.update_packages.outputs.package_list_branch }}
 
 env:
