@@ -1,0 +1,14 @@
+% A glossary and a list of acronyms, which makeglossaries builds from the
+% .glo and .acn files by running makeindex. latexmk has no rule for them of
+% its own, and leaves them out without an error; ci.yml looks for the
+% definitions below in the PDF's text.
+\documentclass{article}
+\usepackage[acronym]{glossaries}
+\makeglossaries
+\newglossaryentry{apple}{name={apple},description={GLOSSARYENTRY}}
+\newacronym{pdf}{PDF}{ACRONYMENTRY}
+\begin{document}
+Some text about an \gls{apple} in a \glsentryshort{pdf}\glsadd{pdf}.
+
+\printglossaries
+\end{document}

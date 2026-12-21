@@ -1,0 +1,10 @@
+% As tests/glossary, but makeglossaries runs xindy rather than makeindex.
+\documentclass{article}
+\usepackage[xindy]{glossaries}
+\makeglossaries
+\newglossaryentry{apple}{name={apple},description={GLOSSARYENTRY}}
+\begin{document}
+Some text about an \gls{apple}.
+
+\printglossaries
+\end{document}

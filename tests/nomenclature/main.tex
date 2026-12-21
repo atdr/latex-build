@@ -1,0 +1,11 @@
+% A nomenclature, which makeindex builds from the .nlo file. latexmk has no
+% rule for it of its own, and leaves it out without an error; ci.yml looks
+% for the definition below in the PDF's text.
+\documentclass{article}
+\usepackage{nomencl}
+\makenomenclature
+\begin{document}
+The speed of light is $c$.\nomenclature{$c$}{NOMENCLATUREENTRY}
+
+\printnomenclature
+\end{document}
