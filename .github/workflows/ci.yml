@@ -44,7 +44,16 @@ jobs:
           - {name: eps-pdflatex, engine: -pdf, strict: true}
           # A root file not called main.tex
           - {name: root-name, file: report.tex, engine: -pdf, strict: true}
+          # check_glossaries looks for their entries in the PDF
+          - {name: glossary, engine: -pdf, strict: true}
+          - {name: nomenclature, engine: -pdf, strict: true}
+          - {name: memoir-glossary, engine: -pdf, strict: true}
         texlive_version: ["2016", latest]
+        include:
+          # Latest only: up to TeX Live 2020, xindy needs libncurses.so.5,
+          # which the runner's Ubuntu does not have
+          - document: {name: glossary-xindy, engine: -pdf, strict: true}
+            texlive_version: latest
     uses: ./.github/workflows/build.yml
     permissions:
       contents: write
@@ -63,6 +72,90 @@ jobs:
       format_check: true
       artifact_suffix: >-
         -${{ matrix.document.name }}-${{ matrix.texlive_version }}
+
+  # latexmk leaves out a glossary or nomenclature it has no rule for without
+  # an error, so a clean compile is not enough: the entries must be in the
+  # text of the PDFs the build matrix made
+  check_glossaries:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Download the PDFs
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          pattern: pdf-*
+          path: pdfs
+      - name: Install pdftotext
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq poppler-utils
+      - name: Check that each PDF has its entries
+        run: |
+          status=0
+          expect() {
+            local entry text
+            text=$(pdftotext "pdfs/pdf-$1/main.pdf" -)
+            for entry in "${@:2}"; do
+              if grep -q "$entry" <<< "$text"; then
+                echo "$1 has $entry"
+              else
+                echo "::error::$1 lacks $entry"
+                status=1
+              fi
+            done
+          }
+          for version in 2016 latest; do
+            expect "glossary-$version" GLOSSARYENTRY ACRONYMENTRY
+            expect "nomenclature-$version" NOMENCLATUREENTRY
+          done
+          expect glossary-xindy-latest GLOSSARYENTRY
+          exit "$status"
+
+  # A document whose own .latexmkrc has a rule for its glossary: that rule
+  # must be the only one to run, and only once. In the full images, since
+  # latexmk looks for the file at the repository root, where the matrix has
+  # no document.
+  own_latexmkrc:
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [TL2016-historic, latest]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Set up Git repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Put the document and its .latexmkrc at the root
+        run: cp tests/own-latexmkrc/{main.tex,.latexmkrc} .
+      - name: Compile LaTeX document
+        env:
+          IMAGE: texlive/texlive:${{ matrix.image }}
+        run: |
+          docker run --rm -v "$PWD:/workdir" -w /workdir \
+            -e ROOT_FILE=main.tex -e ENGINE=-pdf \
+            "$IMAGE" /workdir/scripts/compile.sh | tee compile.log
+      - name: Check that only the document's own rule ran
+        run: |
+          status=0
+          runs=$(wc -l < own-rule.log)
+          if [ "$runs" -ne 1 ]; then
+            echo "::error::the document's own rule ran $runs times, not once"
+            status=1
+          fi
+          runs=$(grep -c "^makeglossaries version" compile.log || true)
+          if [ "$runs" -ne 1 ]; then
+            echo "::error::makeglossaries ran $runs times, not once"
+            status=1
+          fi
+          if ! grep -q '{apple}' main.gls || ! grep -q '{pdf}' main.acr
+          then
+            echo "::error::the glossary or the list of acronyms is empty"
+            status=1
+          fi
+          exit "$status"
 
   # Lint and log warnings on a document known to have some. Two named calls
   # rather than a matrix, since a matrix job has one set of outputs and the
@@ -232,11 +325,12 @@ jobs:
             exit 1
           fi
 
-  # As missing_figure, with a package list that lacks one package the
-  # document needs: a font loaded by name, a BibTeX style, or a program
-  # latexmk runs. Each still produces a PDF, and must flag a missing package
-  # rather than publish it; the build matrix checks that the regenerated
-  # list then compiles cleanly.
+  # As missing_figure, with a package list that lacks one package the document
+  # needs: a font loaded by name, a BibTeX style, or a program that latexmk or
+  # one of its rules runs, as in a list generated before list-packages.sh
+  # recorded those. Each still produces a PDF, and must flag a missing package
+  # rather than publish it; the build matrix checks that the regenerated list
+  # then compiles cleanly.
   missing_packages:
     strategy:
       fail-fast: false
@@ -245,6 +339,9 @@ jobs:
           - {name: named-font, engine: -xelatex}
           - {name: bibtex-style, engine: -pdf}
           - {name: biber, engine: -pdf}
+          - {name: glossary, engine: -pdf}
+          - {name: glossary-xindy, engine: -pdf}
+          - {name: nomenclature, engine: -pdf}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -650,6 +747,7 @@ jobs:
       - warnings-2016
       - warnings-latest
       - check_warnings
+      - check_glossaries
       - check_outputs
       - check_list_checks
       - check_package_list
@@ -664,6 +762,7 @@ jobs:
       - missing_figure
       - missing_packages
       - no-system-fonts
+      - own_latexmkrc
       - publish_release_stub
       - root_at_repo_root
       - shellcheck

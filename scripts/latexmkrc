@@ -1,0 +1,69 @@
+# latexmk rules for glossaries (glossaries, glossaries-extra) and
+# nomenclature (nomencl), which Overleaf's own latexmk configuration has too.
+# compile.sh and list-packages.sh pass this file to latexmk with -r.
+#
+# latexmk reads a -r file after the document's own latexmkrc or .latexmkrc,
+# so a rule here is only added where the document has none for that kind of
+# file. A document with a rule for either glossary file (.glo or .acn) gets
+# neither, as its own may already make both.
+use warnings;
+
+unless (grep { /^(glo gls|acn acr) / } @cus_dep_list) {
+    add_cus_dep('glo', 'gls', 0, 'latex_build_glossaries');
+    add_cus_dep('acn', 'acr', 0, 'latex_build_glossaries');
+}
+unless (grep { /^nlo nls / } @cus_dep_list) {
+    add_cus_dep('nlo', 'nls', 0, 'latex_build_nomenclature');
+}
+
+# makeglossaries makes every glossary the document defines, with makeindex or
+# xindy, whichever the document chose. It needs the glossaries package, but
+# doc's change history and memoir's glossary write a .glo too: leave those
+# unmade, as latexmk does without these rules.
+sub latex_build_glossaries {
+    return latex_build_no_entries() unless latex_build_uses_glossaries($_[0]);
+    my ($base, $dir) = fileparse($_[0]);
+    my $status = system('makeglossaries', '-d', $dir, $base);
+    # One glossary may have no entries while others do
+    return latex_build_no_entries() if $status == 0 && -z $$Psource;
+    return $status;
+}
+
+sub latex_build_nomenclature {
+    if (-z $$Psource) {
+        # makeindex writes nothing for an empty .nlo, so a .nls that is there
+        # (a committed one, say) has entries the document no longer does
+        unlink($$Pdest);
+        return latex_build_no_entries();
+    }
+    # The glossaries package's numbers option writes a .nlo as well
+    if (!latex_build_file_has("$_[0].nlo", '\nomenclatureentry')
+        && latex_build_uses_glossaries($_[0])) {
+        return latex_build_glossaries($_[0]);
+    }
+    return system('makeindex', '-s', 'nomencl.ist', '-t', "$_[0].nlg",
+        '-o', "$_[0].nls", "$_[0].nlo");
+}
+
+# The glossaries package names its style file in the .aux
+sub latex_build_uses_glossaries {
+    return latex_build_file_has("$_[0].aux", '\@istfilename');
+}
+
+sub latex_build_file_has {
+    my ($file, $text) = @_;
+    open(my $handle, '<', $file) or return 0;
+    my $found = grep { index($_, $text) >= 0 } <$handle>;
+    close $handle;
+    return $found;
+}
+
+# latexmk takes a missing target for an error, so leave an empty file, which
+# typesets the same as none. One that is there is left as it is: for another
+# package's .glo it may be committed, made by a program not run here.
+sub latex_build_no_entries {
+    if (open(my $target, '>>', $$Pdest)) {
+        close $target;
+    }
+    return 0;
+}

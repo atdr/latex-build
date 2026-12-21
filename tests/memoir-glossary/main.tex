@@ -1,0 +1,10 @@
+% memoir's own glossary writes a .glo file, as the glossaries package does,
+% but makeglossaries cannot build it. The rule in scripts/latexmkrc must
+% leave it alone, so that the document still compiles without an error.
+\documentclass{memoir}
+\makeglossary
+\begin{document}
+Some text about an apple\glossary{apple}{A fruit}.
+
+\printglossary
+\end{document}

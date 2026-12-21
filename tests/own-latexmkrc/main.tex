@@ -1,0 +1,13 @@
+% A glossary built by a rule in the document's own .latexmkrc, which must be
+% the only one to run. ci.yml copies both files to the repository root, where
+% latexmk looks for a .latexmkrc.
+\documentclass{article}
+\usepackage[acronym]{glossaries}
+\makeglossaries
+\newglossaryentry{apple}{name={apple},description={GLOSSARYENTRY}}
+\newacronym{pdf}{PDF}{ACRONYMENTRY}
+\begin{document}
+Some text about an \gls{apple} in a \glsentryshort{pdf}\glsadd{pdf}.
+
+\printglossaries
+\end{document}

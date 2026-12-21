@@ -134,8 +134,9 @@ report() {
 # -f carries on past errors, as Overleaf does; without it latexmk stops at
 # the first error, and a XeLaTeX build never reaches xdvipdfmx to write the
 # PDF. latexmk still exits non-zero when anything went wrong.
-latexmk "$ENGINE" -f -file-line-error -interaction=nonstopmode "$ROOT_FILE" \
-  2>&1 | tee "$out" && exit 0
+# latexmkrc adds Overleaf's rules for glossaries and nomenclature.
+latexmk "$ENGINE" -r "$(dirname "$0")/latexmkrc" -f -file-line-error \
+  -interaction=nonstopmode "$ROOT_FILE" 2>&1 | tee "$out" && exit 0
 
 for file in $(missing_files); do
   report "\`$file\`" "$(provider "$file")"
