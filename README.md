@@ -8,6 +8,7 @@ A reusable GitHub Actions workflow that compiles a LaTeX document to PDF on ever
 
 - Installs only the TeX Live packages the document uses, from any TeX Live release since 2016 or the latest one, and works out that list itself.
 - Loads fonts by name through `fontspec`, both those TeX Live ships and Microsoft's core fonts such as Arial.
+- Builds glossaries and nomenclature with no setup, using the same latexmk rules as Overleaf.
 - Publishes a PDF even when the build reports errors, as Overleaf does, with a warning on the release.
 
 To start a new document, use the [`atdr/latex-boilerplate`](https://github.com/atdr/latex-boilerplate) template, which calls this workflow with every file in place.
@@ -72,6 +73,14 @@ To drop packages the document no longer uses, run the workflow manually (Actions
 Where the branch does not accept direct pushes (a ruleset or branch protection requiring pull requests, as `main` often does), the new list is pushed to a new branch instead, and the run's summary links to open the pull request that merges it.
 
 A run triggered by `pull_request` or `pull_request_target` never commits the list: the first builds a merge commit and the second the base branch, not the pull request's own branch. It still builds the PDF with the regenerated list and leaves a notice saying so, but each such run regenerates the list again. To keep it, let a run on the branch itself commit it: a push to the branch, or a manual run with `update_packages` on it.
+
+## Glossaries and nomenclature
+
+latexmk has no rule of its own for a glossary (`glossaries`, `glossaries-extra`) or a nomenclature (`nomencl`). Overleaf adds them, and so does this workflow: it runs `makeglossaries` (which runs `makeindex`, or `xindy` with that package option) and `makeindex` where the document needs them, and puts them in the package list.
+
+A `.latexmkrc` or `latexmkrc` at the root of the repository still applies, and its own rules win. A rule there for `glo` to `gls` or `acn` to `acr` replaces both of the workflow's glossary rules, and one for `nlo` to `nls` replaces its nomenclature rule. `remove_cus_dep` there has no effect on the workflow's rules, which are added after the file is read.
+
+Glossaries that use `xindy` need TeX Live 2021 or later. The `xindy` of earlier releases needs a system library that the runner no longer has, so the PDF is published without the glossary and with a warning.
 
 ## Checks
 

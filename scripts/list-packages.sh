@@ -8,6 +8,10 @@ set -uo pipefail
 
 list=${PACKAGE_LIST:-texlive-packages.txt}
 pdf="$(basename "$ROOT_FILE" .tex).pdf"
+aux="$(basename "$ROOT_FILE" .tex).aux"
+nlo="$(basename "$ROOT_FILE" .tex).nlo"
+# The same default rules as in compile.sh
+latexmkrc="$(dirname "$0")/latexmkrc"
 
 # Scratch files go outside the caller's checkout, where one of theirs could
 # share a name; the trap removes them however the script ends
@@ -21,15 +25,16 @@ trap 'rm -rf "$scratch"' EXIT
 
 # Compile once untraced, so that building any missing format (which reads
 # every installed language's hyphenation patterns) is not recorded
-latexmk "$ENGINE" -f -interaction=nonstopmode "$ROOT_FILE" > /dev/null 2>&1
+latexmk "$ENGINE" -r "$latexmkrc" -f -interaction=nonstopmode "$ROOT_FILE" \
+  > /dev/null 2>&1
 latexmk -C "$ROOT_FILE" > /dev/null 2>&1
 
 # kpathsea logs every file it finds, including fonts XeTeX and xdvipdfmx
 # load, which latexmk's .fls record of TeX's own reads omits. -f carries on
 # past errors, as Overleaf does (see compile.sh).
-KPATHSEA_DEBUG=32 latexmk "$ENGINE" -f -recorder -file-line-error \
-  -interaction=nonstopmode "$ROOT_FILE" > "$scratch/latexmk.out" \
-  2> "$scratch/kpathsea.log"
+KPATHSEA_DEBUG=32 latexmk "$ENGINE" -r "$latexmkrc" -f -recorder \
+  -file-line-error -interaction=nonstopmode "$ROOT_FILE" \
+  > "$scratch/latexmk.out" 2> "$scratch/kpathsea.log"
 status=$?
 # Show the build output without the kpathsea debug lines
 cat "$scratch/latexmk.out"
@@ -67,6 +72,25 @@ fls="$(basename "$ROOT_FILE" .tex).fls"
 # does not depend on. A release without repstopdf simply adds nothing.
 if grep -qE '/epstopdf(-base)?\.sty$' "$scratch/used.txt"; then
   echo "bin/$arch/repstopdf" >> "$scratch/used.txt"
+fi
+
+# latexmk names a custom dependency's rule after its file extensions, not the
+# program it runs, so find those programs by what the document writes and
+# reads. That holds for a rule in the document's own latexmkrc too. With the
+# glossaries package the .aux names the style file for makeglossaries, which
+# runs xindy for an .xdy one and otherwise makeindex. nomencl writes a .nlo
+# for makeindex, and TeX Live's index styles are makeindex's as well.
+if grep -qF '\@istfilename' "$aux" 2>/dev/null; then
+  echo "bin/$arch/makeglossaries" >> "$scratch/used.txt"
+  if grep -qE '\\@istfilename *\{[^}]*\.xdy\}' "$aux"; then
+    echo "bin/$arch/xindy" >> "$scratch/used.txt"
+  else
+    echo "bin/$arch/makeindex" >> "$scratch/used.txt"
+  fi
+fi
+if [ -f "$nlo" ] \
+  || grep -qE '^texmf-dist/makeindex/.*\.ist$' "$scratch/used.txt"; then
+  echo "bin/$arch/makeindex" >> "$scratch/used.txt"
 fi
 
 # Owner of each file, binary (package.arch counts as package) and format
