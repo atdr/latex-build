@@ -32,28 +32,63 @@ if [ "${PRERELEASE_ON_ERRORS:-}" = true ] && [ -n "${WARNING:-}" ]; then
   flags=(--prerelease)
 fi
 
-# Sets flags for a release that exists, once this PDF is uploaded
-update_flags() {
-  local prerelease errors head
+# Whether any PDF in the release has that label: true or false
+has_errors() {
+  gh release view "$tag" --json assets --jq \
+    "any(.assets[]; .label // \"\" | endswith(\"$suffix\"))"
+}
+
+# Whether SHA is still the newest commit of the branch: true or false. The
+# workflow's own package list commits do not count, since pushing one starts
+# no build that would publish a newer release.
+is_newest() {
+  gh api \
+    "repos/$GITHUB_REPOSITORY/compare/$SHA...refs/heads/$GITHUB_REF_NAME" \
+    --jq '(.status == "identical" or .status == "ahead")
+      and .ahead_by == (.commits | length)
+      and all(.commits[].commit; .author.name == "github-actions[bot]"
+        and .message == "chore: update TeX Live package list")'
+}
+
+# Uploads a PDF that compiled without errors, and makes the release an
+# ordinary one again unless another PDF in it has errors
+update_clean() {
+  local prerelease errors newest
+  gh release upload "$tag" "$asset" --clobber
   prerelease=$(gh release view "$tag" --json isPrerelease --jq .isPrerelease)
-  errors=$(gh release view "$tag" --json assets --jq \
-    "any(.assets[]; .label // \"\" | endswith(\"$suffix\"))")
-  flags=()
+  errors=$(has_errors)
   if [ "$errors" = true ]; then
     flags=(--prerelease --latest=false)
   elif [ "$prerelease" = true ]; then
-    # Clean again. It is the latest release only if no commit followed it.
-    head=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$GITHUB_REF_NAME" \
-      --jq .object.sha) || head=
-    flags=(--prerelease=false --latest=false)
-    [ "$head" != "$SHA" ] || flags=(--prerelease=false --latest)
+    # A failed lookup ends the script while the release is still a
+    # prerelease, so that running the job again can still make it the latest
+    newest=$(is_newest)
+    flags=(--prerelease=false "--latest=$newest")
+  fi
+  gh release edit "$tag" --notes "$notes" ${flags[@]+"${flags[@]}"}
+
+  # Another document's job may have added a PDF with errors since the check
+  # above. One that adds it after this check sets the flags itself, later.
+  if [ "$errors" != true ] && [ "$prerelease" = true ]; then
+    errors=$(has_errors)
+    [ "$errors" != true ] \
+      || gh release edit "$tag" --prerelease --latest=false
   fi
 }
 
 update() {
-  gh release upload "$tag" "$asset" --clobber
-  [ "${PRERELEASE_ON_ERRORS:-}" != true ] || update_flags
-  gh release edit "$tag" --notes "$notes" ${flags[@]+"${flags[@]}"}
+  if [ "${PRERELEASE_ON_ERRORS:-}" != true ]; then
+    gh release upload "$tag" "$asset" --clobber
+    gh release edit "$tag" --notes "$notes"
+  elif [ -n "${WARNING:-}" ]; then
+    # Before the upload, so the latest release never holds this PDF, and
+    # again after it, in case another document's job cleared it in between
+    gh release edit "$tag" --prerelease --latest=false
+    gh release upload "$tag" "$asset" --clobber
+    gh release edit "$tag" --notes "$notes" --prerelease --latest=false
+  else
+    update_clean
+  fi
 }
 
 if gh release view "$tag" > /dev/null 2>&1; then

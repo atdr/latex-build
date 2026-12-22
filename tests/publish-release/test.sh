@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Runs scripts/publish-release.sh against a stub gh that records its calls and
 # returns scripted results: a new release, a rebuild of an existing one, and
-# the create race. Run from anywhere; needs only bash and git.
+# the create race. Run from anywhere; needs only bash, git
+# and jq.
 set -euo pipefail
 
 repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
@@ -30,10 +31,13 @@ printf '%q ' "$@" >> "$GH_LOG"
 echo >> "$GH_LOG"
 case "$1 $2" in
   "release view")
-    # The queries of update_flags, on state the scenario sets
+    # The queries of update_clean, on state the scenario sets
     case "$*" in
       *isPrerelease*) echo "${IS_PRERELEASE:-false}"; exit ;;
       *assets*)
+        # The second query reads ASSETS_LATER, if the scenario sets it
+        [ ! -e "$GH_STATE/assets" ] || ASSETS=${ASSETS_LATER:-$ASSETS}
+        touch "$GH_STATE/assets"
         for arg; do :; done
         jq -r "{assets: .} | $arg" <<< "${ASSETS:-[]}"
         exit
@@ -47,7 +51,9 @@ case "$1 $2" in
     [ -z "${CREATE_FAILS:-}" ]
     ;;
   "api repos/"*)
-    echo "$HEAD_SHA"
+    [ -n "${COMPARE:-}" ] || exit 1
+    for arg; do :; done
+    jq -r "$arg" <<< "$COMPARE"
     ;;
 esac
 STUB
@@ -156,12 +162,22 @@ expect_output create-failure
 # prerelease_on_errors
 export PRERELEASE_ON_ERRORS=true
 errors='doc.pdf (compiled with errors)'
-labelled='[{"label": "doc.pdf (compiled with errors)"}]'
 other='[{"label": ""}, {"label": "b.pdf (compiled with errors)"}]'
+labels=$(line release view "$tag" --json assets --jq \
+  'any(.assets[]; .label // "" | endswith(" (compiled with errors)"))')
 queries="$(line release view "$tag" --json isPrerelease --jq .isPrerelease)
-$(line release view "$tag" --json assets --jq \
-  'any(.assets[]; .label // "" | endswith(" (compiled with errors)"))')"
-head=$(line api repos/owner/repo/git/ref/heads/main --jq .object.sha)
+$labels"
+demote=$(line release edit "$tag" --prerelease --latest=false)
+# What GitHub's compare API answers: compare STATUS AHEAD_BY [AUTHOR MESSAGE]...
+compare() {
+  jq -n --arg status "$1" --argjson ahead "$2" '{status: $status,
+    ahead_by: $ahead, commits: [$ARGS.positional as $a
+      | range(0; $a | length; 2)
+      | {commit: {author: {name: $a[.]}, message: $a[. + 1]}}]}' \
+    --args "${@:3}"
+}
+bot='github-actions[bot]'
+list_commit='chore: update TeX Live package list'
 
 # A new release: a prerelease only for a PDF that compiled with errors
 VIEW_FAILS=1 run_case prerelease-clean 0
@@ -172,22 +188,57 @@ expect_log prerelease-errors "$view" "$(line release create "$tag" \
   --prerelease)"
 expect_output prerelease-errors "${outputs[@]}"
 
-# A rebuild with errors turns a clean release into a prerelease
-WARNING="compiled with errors" ASSETS=$labelled run_case turns-bad 0
-expect_log turns-bad "$view" \
-  "$(line release upload "$tag" "doc.pdf#$errors" --clobber)" "$queries" \
+# A rebuild with errors turns a clean release into a prerelease, before the
+# PDF with errors is in it
+WARNING="compiled with errors" run_case turns-bad 0
+expect_log turns-bad "$view" "$demote" \
+  "$(line release upload "$tag" "doc.pdf#$errors" --clobber)" \
   "$(line release edit "$tag" --notes "$warned" --prerelease --latest=false)"
 
-# A clean rebuild clears it: "Latest" only where no commit followed this one
-IS_PRERELEASE=true ASSETS='[{"label": ""}]' HEAD_SHA=$SHA \
-  run_case turns-clean 0
-expect_log turns-clean "$view" "$upload" "$queries" "$head" \
-  "$(line release edit "$tag" --notes "$notes" --prerelease=false --latest)"
-IS_PRERELEASE=true ASSETS='[{"label": ""}]' HEAD_SHA=other \
+# expect_cleared NAME LATEST LINE...: a clean rebuild made the release an
+# ordinary one, with --latest=LATEST, then made the calls LINEs
+expect_cleared() {
+  if ! grep -qF "compare/$SHA...refs/heads/main" "$GH_LOG"; then
+    fail "$1: did not compare with the branch"
+  fi
+  # That call spans lines, so it is left out of the comparison
+  grep '^release' "$GH_LOG" > "$work/releases.log"
+  mv "$work/releases.log" "$GH_LOG"
+  expect_log "$1" "$view" "$upload" "$queries" \
+    "$(line release edit "$tag" --notes "$notes" --prerelease=false \
+      "--latest=$2")" "$labels" "${@:3}"
+}
+
+# A clean rebuild clears it: "Latest" only where no commit followed this one,
+# other than the workflow's own package list commits
+export IS_PRERELEASE=true
+clean='[{"label": ""}]'
+ASSETS=$clean COMPARE=$(compare identical 0) run_case turns-clean 0
+expect_cleared turns-clean true
+ASSETS=$clean COMPARE=$(compare ahead 1 "$bot" "$list_commit") \
+  run_case list-commit 0
+expect_cleared list-commit true
+ASSETS=$clean COMPARE=$(compare ahead 2 "$bot" "$list_commit" me "docs: x") \
   run_case turns-clean-old 0
-expect_log turns-clean-old "$view" "$upload" "$queries" "$head" \
-  "$(line release edit "$tag" --notes "$notes" --prerelease=false \
-    --latest=false)"
+expect_cleared turns-clean-old false
+ASSETS=$clean COMPARE=$(compare ahead 1 me "$list_commit") \
+  run_case someone-elses-commit 0
+expect_cleared someone-elses-commit false
+ASSETS=$clean COMPARE=$(compare diverged 0) run_case rewritten-branch 0
+expect_cleared rewritten-branch false
+
+# Another job adds a PDF with errors while this one clears the prerelease
+ASSETS=$clean ASSETS_LATER=$other COMPARE=$(compare identical 0) \
+  run_case concurrent-errors 0
+expect_cleared concurrent-errors true "$demote"
+
+# If the branch cannot be looked up, the job fails and changes no flags
+ASSETS=$clean run_case lookup-failure 1
+if grep -q '^release edit' "$GH_LOG"; then
+  fail "lookup-failure: edited the release"
+fi
+expect_output lookup-failure
+unset IS_PRERELEASE
 
 # Another document in the release still has errors, so it stays a prerelease
 IS_PRERELEASE=true ASSETS=$other run_case other-document 0
