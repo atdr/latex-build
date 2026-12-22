@@ -66,7 +66,7 @@ Each build on the default branch is published as a release tagged `build-<short 
 
 `https://github.com/<owner>/<repo>/releases/latest/download/main.pdf` always downloads `main.pdf` (or the PDF named after your root file) from the repository's latest release, so it is a link you can share. In a private repository it works only for people with access.
 
-By default the latest release is the last build, even one that compiled with errors. Set `prerelease_on_errors: true` to publish such a build as a prerelease instead, which GitHub never treats as the latest: the link then stays on the last clean build. The PDF is marked "(compiled with errors)" on the release. When a rebuild of the same commit is clean, the release becomes an ordinary one again. Until the first clean build there is no latest release, and the link finds nothing.
+By default the latest release is the last build, even one that compiled with errors. Set `prerelease_on_errors: true` to publish such a build as a prerelease instead, which GitHub never treats as the latest: the link then stays on the last clean build. If several jobs build documents of one repository, set it in each of them, since their PDFs share one release. The PDF is marked "(compiled with errors)" on the release. When a rebuild of the same commit is clean, the release becomes an ordinary one again. Until the first clean build there is no latest release, and the link finds nothing.
 
 ## The package list
 

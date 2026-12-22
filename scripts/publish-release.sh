@@ -32,63 +32,51 @@ if [ "${PRERELEASE_ON_ERRORS:-}" = true ] && [ -n "${WARNING:-}" ]; then
   flags=(--prerelease)
 fi
 
-# Whether any PDF in the release has that label: true or false
-has_errors() {
-  gh release view "$tag" --json assets --jq \
-    "any(.assets[]; .label // \"\" | endswith(\"$suffix\"))"
-}
-
 # Whether SHA is still the newest commit of the branch: true or false. The
 # workflow's own package list commits do not count, since pushing one starts
-# no build that would publish a newer release.
+# no build that would publish a newer release. The committer is checked as
+# well as the author, since a person who rebases one, which does start a
+# build, keeps the author.
 is_newest() {
   gh api \
     "repos/$GITHUB_REPOSITORY/compare/$SHA...refs/heads/$GITHUB_REF_NAME" \
     --jq '(.status == "identical" or .status == "ahead")
       and .ahead_by == (.commits | length)
       and all(.commits[].commit; .author.name == "github-actions[bot]"
+        and .committer.name == "github-actions[bot]"
         and .message == "chore: update TeX Live package list")'
 }
 
-# Uploads a PDF that compiled without errors, and makes the release an
-# ordinary one again unless another PDF in it has errors
-update_clean() {
-  local prerelease errors newest
-  gh release upload "$tag" "$asset" --clobber
-  prerelease=$(gh release view "$tag" --json isPrerelease --jq .isPrerelease)
-  errors=$(has_errors)
-  if [ "$errors" = true ]; then
-    flags=(--prerelease --latest=false)
-  elif [ "$prerelease" = true ]; then
-    # A failed lookup ends the script while the release is still a
-    # prerelease, so that running the job again can still make it the latest
-    newest=$(is_newest)
-    flags=(--prerelease=false "--latest=$newest")
-  fi
-  gh release edit "$tag" --notes "$notes" ${flags[@]+"${flags[@]}"}
-
-  # Another document's job may have added a PDF with errors since the check
-  # above. One that adds it after this check sets the flags itself, later.
-  if [ "$errors" != true ] && [ "$prerelease" = true ]; then
-    errors=$(has_errors)
-    [ "$errors" != true ] \
-      || gh release edit "$tag" --prerelease --latest=false
-  fi
+# Makes the release a prerelease if any PDF in it has errors, and an ordinary
+# one if none has. Other documents' jobs may do the same at the same time, so
+# it looks again after each change: whichever job is last leaves it right.
+settle_flags() {
+  local state newest
+  for _ in 1 2 3; do
+    state=$(gh release view "$tag" --json isPrerelease,assets --jq \
+      "\"\(.isPrerelease) \(any(.assets[]; .label // \"\"
+        | endswith(\"$suffix\")))\"")
+    case $state in
+      "false true")
+        gh release edit "$tag" --prerelease --latest=false
+        ;;
+      "true false")
+        # A failed lookup ends the script while the release is still a
+        # prerelease, so running the job again can still make it the latest
+        newest=$(is_newest)
+        gh release edit "$tag" --prerelease=false "--latest=$newest"
+        ;;
+      *) return ;;
+    esac
+  done
 }
 
 update() {
-  if [ "${PRERELEASE_ON_ERRORS:-}" != true ]; then
-    gh release upload "$tag" "$asset" --clobber
-    gh release edit "$tag" --notes "$notes"
-  elif [ -n "${WARNING:-}" ]; then
-    # Before the upload, so the latest release never holds this PDF, and
-    # again after it, in case another document's job cleared it in between
-    gh release edit "$tag" --prerelease --latest=false
-    gh release upload "$tag" "$asset" --clobber
-    gh release edit "$tag" --notes "$notes" --prerelease --latest=false
-  else
-    update_clean
-  fi
+  # Before the upload, so the latest release never holds a PDF with errors
+  [ "${#flags[@]}" -eq 0 ] \
+    || gh release edit "$tag" --prerelease --latest=false
+  gh release upload "$tag" "$asset" --clobber
+  gh release edit "$tag" --notes "$notes"
 }
 
 if gh release view "$tag" > /dev/null 2>&1; then
@@ -104,6 +92,7 @@ elif ! gh release create "$tag" "$asset" \
   gh release view "$tag" > /dev/null 2>&1 || exit 1
   update
 fi
+[ "${PRERELEASE_ON_ERRORS:-}" != true ] || settle_flags
 
 {
   echo "release_tag=$tag"
