@@ -29,7 +29,7 @@ jobs:
       # The release PR is opened with the default GITHUB_TOKEN, so its
       # pull_request runs are created but held for "Approve and run". Branch
       # protection requires them, so approve them before merging.
-      - uses: googleapis/release-please-action@668c1de704f17c706ec89857d41bc761a4835d9a # v5.0.2
+      - uses: googleapis/release-please-action@27f1e904f8f8f51ba798e71484ab92895a74d0dc # v5.0.4
         id: release
       - name: Move major version tag
         # Callers use @v1; point it at each new v1.x.y release
