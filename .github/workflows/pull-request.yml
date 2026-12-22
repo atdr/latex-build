@@ -19,7 +19,7 @@ jobs:
     # `edited` also fires for closed and merged PRs, where the commit range no
     # longer resolves after a squash merge.
     if: github.event.pull_request.state == 'open'
-    uses: atdr/github-boilerplate/.github/workflows/conventional.yml@e7bafe584dc16c09ec96c6e80d8a1abe37962fa8 # v1.4.0
+    uses: atdr/github-boilerplate/.github/workflows/conventional.yml@04bcb333729dd7962a6a296959e7b235b149ea35 # v1.6.0
 
   # The one check branch protection requires from this workflow. Requiring the
   # jobs above by name would tie the ruleset to job names inside another
