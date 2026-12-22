@@ -30,12 +30,24 @@ printf '%q ' "$@" >> "$GH_LOG"
 echo >> "$GH_LOG"
 case "$1 $2" in
   "release view")
+    # The queries of update_flags, on state the scenario sets
+    case "$*" in
+      *isPrerelease*) echo "${IS_PRERELEASE:-false}"; exit ;;
+      *assets*)
+        for arg; do :; done
+        jq -r "{assets: .} | $arg" <<< "${ASSETS:-[]}"
+        exit
+        ;;
+    esac
     n=$(cat "$GH_STATE/views" 2> /dev/null || echo 0)
     echo $((n + 1)) > "$GH_STATE/views"
     [ "$n" -ge "${VIEW_FAILS:-0}" ]
     ;;
   "release create")
     [ -z "${CREATE_FAILS:-}" ]
+    ;;
+  "api repos/"*)
+    echo "$HEAD_SHA"
     ;;
 esac
 STUB
@@ -140,6 +152,51 @@ VIEW_FAILS=2 CREATE_FAILS=1 run_case create-failure 1
 expect_log create-failure "$view" "$create" "$view"
 # A failed publish names no release
 expect_output create-failure
+
+# prerelease_on_errors
+export PRERELEASE_ON_ERRORS=true
+errors='doc.pdf (compiled with errors)'
+labelled='[{"label": "doc.pdf (compiled with errors)"}]'
+other='[{"label": ""}, {"label": "b.pdf (compiled with errors)"}]'
+queries="$(line release view "$tag" --json isPrerelease --jq .isPrerelease)
+$(line release view "$tag" --json assets --jq \
+  'any(.assets[]; .label // "" | endswith(" (compiled with errors)"))')"
+head=$(line api repos/owner/repo/git/ref/heads/main --jq .object.sha)
+
+# A new release: a prerelease only for a PDF that compiled with errors
+VIEW_FAILS=1 run_case prerelease-clean 0
+expect_log prerelease-clean "$view" "$create"
+WARNING="compiled with errors" VIEW_FAILS=1 run_case prerelease-errors 0
+expect_log prerelease-errors "$view" "$(line release create "$tag" \
+  "doc.pdf#$errors" --target "$SHA" --title "$title" --notes "$warned" \
+  --prerelease)"
+expect_output prerelease-errors "${outputs[@]}"
+
+# A rebuild with errors turns a clean release into a prerelease
+WARNING="compiled with errors" ASSETS=$labelled run_case turns-bad 0
+expect_log turns-bad "$view" \
+  "$(line release upload "$tag" "doc.pdf#$errors" --clobber)" "$queries" \
+  "$(line release edit "$tag" --notes "$warned" --prerelease --latest=false)"
+
+# A clean rebuild clears it: "Latest" only where no commit followed this one
+IS_PRERELEASE=true ASSETS='[{"label": ""}]' HEAD_SHA=$SHA \
+  run_case turns-clean 0
+expect_log turns-clean "$view" "$upload" "$queries" "$head" \
+  "$(line release edit "$tag" --notes "$notes" --prerelease=false --latest)"
+IS_PRERELEASE=true ASSETS='[{"label": ""}]' HEAD_SHA=other \
+  run_case turns-clean-old 0
+expect_log turns-clean-old "$view" "$upload" "$queries" "$head" \
+  "$(line release edit "$tag" --notes "$notes" --prerelease=false \
+    --latest=false)"
+
+# Another document in the release still has errors, so it stays a prerelease
+IS_PRERELEASE=true ASSETS=$other run_case other-document 0
+expect_log other-document "$view" "$upload" "$queries" \
+  "$(line release edit "$tag" --notes "$notes" --prerelease --latest=false)"
+
+# A clean release that is rebuilt clean keeps its flags
+ASSETS='[{"label": null}]' run_case stays-clean 0
+expect_log stays-clean "$view" "$upload" "$queries" "$edit"
 
 if [ "$failures" -ne 0 ]; then
   echo "$failures check(s) failed"
