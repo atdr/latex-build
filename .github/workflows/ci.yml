@@ -644,7 +644,7 @@ jobs:
   # commit_package_list is off for every build above, so this runs
   # commit-package-list.sh directly against a local bare repository: the
   # fast-forward push, the replay onto a branch that moved, an upstream list
-  # change, and a rule refusal that sends the list to a new branch
+  # change, and a rule refusal that sends the list to its own branch
   commit_package_list:
     runs-on: ubuntu-latest
     timeout-minutes: 5

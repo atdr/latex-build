@@ -15,11 +15,30 @@ script="$(cd "$(dirname "$0")/../.." && pwd)/scripts/commit-package-list.sh"
 list=tests/doc/texlive-packages.txt
 token=test-token
 repository=owner/repo
-run_id=123
-run_attempt=2
+hash=$(printf '%s' "$list" | git hash-object --stdin | cut -c1-7)
+list_branch="chore/update-texlive-packages-main-$hash"
 
 root=$(mktemp -d)
 trap 'rm -rf "$root"' EXIT
+
+# Stands in for the script's two gh calls. Counts the commits between two as
+# GitHub does, from the bare repository. Looking up an open pull request
+# prints $PULL_REQUEST, or fails without one, as a token that cannot read
+# them does.
+mkdir "$root/bin"
+cat > "$root/bin/gh" << 'EOF'
+#!/usr/bin/env bash
+case "$2" in
+  repos/owner/repo/compare/*)
+    git -C "$REMOTE" rev-list --count "${2##*/}" --right-only
+    exit
+    ;;
+esac
+[ -n "${PULL_REQUEST:-}" ] || exit 1
+echo "$*" > "$GH_ARGS"
+echo "$PULL_REQUEST"
+EOF
+chmod +x "$root/bin/gh"
 
 # Nothing from the machine's own Git config: identity, URL rewrites and
 # default branch come from each case's config alone
@@ -117,7 +136,8 @@ run_script() {
     cd "$dir/work"
     env PACKAGE_LIST="$list" GH_TOKEN="$token" \
       GITHUB_REPOSITORY="$repository" GITHUB_REF_NAME=main \
-      GITHUB_RUN_ID="$run_id" GITHUB_RUN_ATTEMPT="$run_attempt" \
+      PATH="$root/bin:$PATH" GH_ARGS="$dir/gh-args" \
+      REMOTE="$dir/remote.git" \
       GITHUB_SERVER_URL=https://github.com \
       GITHUB_STEP_SUMMARY="$dir/summary" GITHUB_OUTPUT="$dir/output" \
       RUNNER_TEMP="$dir/runner-temp" \
@@ -139,7 +159,7 @@ expect_no_warning() {
   fi
 }
 
-# Only a list pushed to a new branch sets a step output: that branch's name
+# Only a list on a branch of its own sets a step output: that branch's name
 expect_no_output() {
   [ ! -s "$dir/output" ] \
     || fail "unexpected step outputs: $(tr '\n' ' ' < "$dir/output")"
@@ -240,34 +260,224 @@ expect_only_main
 expect_warning
 expect_no_output
 
+# The list went to $list_branch, based on commit $1, and the run says so
+expect_list_branch() {
+  expect_main "$(git -C "$dir/remote.git" rev-parse "$1")" "$1"
+  [ "$(remote_branches | sort)" = "$(printf '%s\n' \
+    "refs/heads/$list_branch" refs/heads/main)" ] \
+    || fail "expected main and $list_branch, got: $(remote_branches | tr '\n' ' ')"
+  if [ -n "$(remote_rev "$list_branch")" ]; then
+    [ "$(git -C "$dir/remote.git" rev-parse "$list_branch~1")" = "$1" ] \
+      || fail "$list_branch is not based on main"
+    expect_list_commit "$list_branch"
+  fi
+  expect_named_branch
+  [ "$(cat "$dir/output")" = "package_list_branch=$list_branch" ] \
+    || fail "the step outputs do not name $list_branch"
+}
+
+expect_named_branch() {
+  grep -qF "$list_branch" "$dir/summary" \
+    || fail "the step summary does not name $list_branch"
+  expect_warning
+}
+
+expect_link() {
+  grep -qF "($1" "$dir/summary" || fail "the step summary does not link to $1"
+}
+
+# A later run: a fresh checkout of main, as each run has
+new_run() {
+  rm -rf "$dir/work"
+  git clone --quiet "$dir/remote.git" "$dir/work" "$@"
+}
+
 # A rule refusal (GH013 for a ruleset, GH006 for branch protection) sends the
-# list commit to a new branch named for the run and the list, and says so
+# list commit to the branch kept for it, and says so
 for code in GH013 GH006; do
   setup "refused-$code"
   refuse_pushes "$code" refs/heads/main
   change_list
   run_script
-  expect_main "$seed" "the initial commit"
-  hash=$(printf '%s' "$list" | git hash-object --stdin | cut -c1-7)
-  branch="chore/update-texlive-packages-$run_id-$run_attempt-$hash"
-  [ "$(remote_branches | sort)" = "$(printf '%s\n' \
-    "refs/heads/$branch" refs/heads/main)" ] \
-    || fail "expected main and $branch, got: $(remote_branches | tr '\n' ' ')"
-  if [ -n "$(remote_rev "$branch")" ]; then
-    [ "$(git -C "$dir/remote.git" rev-parse "$branch~1")" = "$seed" ] \
-      || fail "$branch is not based on main"
-    expect_list_commit "$branch"
-  fi
-  grep -qF "$branch" "$dir/summary" \
-    || fail "the step summary does not name $branch"
-  grep -qF "https://github.com/$repository/compare/main...$branch" \
-    "$dir/summary" || fail "the step summary has no pull request link"
-  expect_warning
-  [ "$(cat "$dir/output")" = "package_list_branch=$branch" ] \
-    || fail "the step outputs do not name $branch"
+  expect_list_branch "$seed"
+  expect_link "https://github.com/$repository/compare/main...$list_branch"
 done
 
-# A rule that refuses the new branch too leaves the remote as it was
+# A second run with the same list leaves the branch as it is, and links to
+# its open pull request. The checkout is shallow, as actions/checkout's is.
+setup refused-same-list
+refuse_pushes GH013 refs/heads/main
+change_list
+run_script
+first=$(remote_rev "$list_branch")
+new_run --depth=1 --no-local
+change_list
+export PULL_REQUEST=https://github.com/owner/repo/pull/7
+run_script
+unset PULL_REQUEST
+expect_list_branch "$seed"
+[ "$(remote_rev "$list_branch")" = "$first" ] || fail "the branch was rewritten"
+expect_link https://github.com/owner/repo/pull/7
+grep -qF "head=owner:$list_branch" "$dir/gh-args" \
+  || fail "the pull request was not looked up by its branch"
+
+# A second run with another list, after main has moved, replaces the commit
+setup refused-new-list
+refuse_pushes GH013 refs/heads/main
+change_list
+run_script
+rm "$dir/remote.git/hooks/pre-receive"
+push_other_change README.md "Edited meanwhile"
+refuse_pushes GH013 refs/heads/main
+new_run --depth=1 --no-local
+echo minted >> "$dir/work/$list"
+change_list
+run_script
+expect_list_branch "$(remote_rev main)"
+grep -qF "close and reopen it" "$dir/summary" \
+  || fail "the summary does not say how to run an open pull request's checks"
+
+# The same list again, after main changed its own, is based on the new one:
+# the old commit would conflict with it
+setup refused-list-changed-on-main
+refuse_pushes GH013 refs/heads/main
+change_list
+run_script
+rm "$dir/remote.git/hooks/pre-receive"
+push_other_change "$list" amscls
+refuse_pushes GH013 refs/heads/main
+new_run
+cp "$dir/expected-list" "$dir/work/$list"
+run_script
+expect_list_branch "$(remote_rev main)"
+
+# A person's change on the branch is never overwritten, even once main has
+# moved on: a commit of their own, the workflow's commit amended, which keeps
+# its author, or a commit with the workflow's own on top, as a run on that
+# branch would add. Nor is another file that some other automation changed
+# under the same name as the workflow.
+for edit in commit amend below bot; do
+  setup "refused-person-$edit"
+  refuse_pushes GH013 refs/heads/main
+  change_list
+  run_script
+  git clone --quiet --branch "$list_branch" "$dir/remote.git" "$dir/person"
+  echo by-hand >> "$dir/person/$list"
+  if [ "$edit" = bot ]; then
+    echo by-bot >> "$dir/person/README.md"
+    git -C "$dir/person" -c user.name='github-actions[bot]' \
+      commit --quiet -a --amend --no-edit
+  elif [ "$edit" = amend ]; then
+    git -C "$dir/person" commit --quiet -a --amend --no-edit
+  else
+    git -C "$dir/person" commit --quiet -am "Add a package"
+  fi
+  if [ "$edit" = below ]; then
+    echo by-bot >> "$dir/person/$list"
+    git -C "$dir/person" -c user.name='github-actions[bot]' \
+      commit --quiet -am "chore: update TeX Live package list"
+  fi
+  git -C "$dir/person" push --quiet --force origin \
+    "HEAD:refs/heads/$list_branch"
+  edited=$(remote_rev "$list_branch")
+  rm "$dir/remote.git/hooks/pre-receive"
+  push_other_change README.md "Edited meanwhile"
+  refuse_pushes GH013 refs/heads/main
+  new_run --depth=1 --no-local
+  echo minted >> "$dir/work/$list"
+  run_script
+  [ "$(remote_rev "$list_branch")" = "$edited" ] \
+    || fail "a person's change was overwritten"
+  expect_named_branch
+  expect_no_output
+done
+
+# A list branch kept after its pull request was merged with a merge commit has
+# nothing to lose, so it takes the next list
+setup refused-merged-branch
+refuse_pushes GH013 refs/heads/main
+change_list
+run_script
+rm "$dir/remote.git/hooks/pre-receive"
+git -C "$dir/seed" fetch --quiet origin
+git -C "$dir/seed" merge --quiet --no-ff -m "Merge" "origin/$list_branch"
+git -C "$dir/seed" push --quiet origin main
+refuse_pushes GH013 refs/heads/main
+new_run --depth=1 --no-local
+change_list
+run_script
+expect_list_branch "$(remote_rev main)"
+
+# The same, with the merge then reverted: the old list again is a new commit,
+# since the merged one could not be proposed again
+setup refused-reverted-list
+refuse_pushes GH013 refs/heads/main
+change_list
+run_script
+merged=$(remote_rev "$list_branch")
+rm "$dir/remote.git/hooks/pre-receive"
+git -C "$dir/seed" fetch --quiet origin
+git -C "$dir/seed" merge --quiet --no-ff -m "Merge" "origin/$list_branch"
+git -C "$dir/seed" revert --no-edit -m 1 HEAD > /dev/null
+git -C "$dir/seed" push --quiet origin main
+refuse_pushes GH013 refs/heads/main
+new_run --depth=1 --no-local
+change_list
+run_script
+[ "$(remote_rev "$list_branch")" != "$merged" ] \
+  || fail "the branch still has the merged commit"
+expect_list_branch "$(remote_rev main)"
+
+# Another run that pushes between this one's fetch and push: this one looks
+# again, and replaces the list if it is an older commit's. The hook moves the
+# branch during the first push, whose lease is then stale.
+setup refused-race
+refuse_pushes GH013 refs/heads/main
+change_list
+run_script
+older=$(remote_rev "$list_branch")
+git -C "$dir/remote.git" update-ref -d "refs/heads/$list_branch"
+rm "$dir/remote.git/hooks/pre-receive"
+push_other_change README.md "Edited meanwhile"
+cat > "$dir/remote.git/hooks/pre-receive" << EOF
+#!/usr/bin/env bash
+read -r _ _ ref
+if [ "\$ref" = refs/heads/main ]; then
+  echo "error: GH013: Repository rule violations found for \$ref." >&2
+  exit 1
+fi
+if [ ! -e "$dir/raced" ]; then
+  touch "$dir/raced"
+  env -u GIT_QUARANTINE_PATH git update-ref "\$ref" "$older"
+fi
+EOF
+chmod +x "$dir/remote.git/hooks/pre-receive"
+new_run --depth=1 --no-local
+echo minted >> "$dir/work/$list"
+change_list
+run_script
+[ -e "$dir/raced" ] || fail "the other run never pushed"
+expect_list_branch "$(remote_rev main)"
+
+# A slower run of an older commit keeps the list of a newer commit's run
+setup refused-older-run
+git clone --quiet "$dir/remote.git" "$dir/older"
+push_other_change README.md "Edited meanwhile"
+refuse_pushes GH013 refs/heads/main
+new_run
+change_list
+run_script
+newer=$(remote_rev "$list_branch")
+rm -rf "$dir/work"
+mv "$dir/older" "$dir/work"
+echo minted >> "$dir/work/$list"
+run_script
+[ "$(remote_rev "$list_branch")" = "$newer" ] \
+  || fail "an older commit's run replaced a newer list"
+expect_named_branch
+expect_no_output
+
+# A rule that refuses the list branch too leaves the remote as it was
 setup refused-everywhere
 refuse_pushes GH013 'refs/heads/*'
 change_list

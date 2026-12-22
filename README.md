@@ -70,7 +70,7 @@ The list also records what it was generated for, in a comment line such as `# Te
 
 To drop packages the document no longer uses, run the workflow manually (Actions tab → the workflow → Run workflow) with its `update_packages` input ticked. Automatic regeneration only happens when something above calls for it, so they otherwise stay listed.
 
-Where the branch does not accept direct pushes (a ruleset or branch protection requiring pull requests, as `main` often does), the new list is pushed to a new branch instead, and the run's summary links to open the pull request that merges it.
+Where the branch does not accept direct pushes (a ruleset or branch protection requiring pull requests, as `main` often does), the new list is pushed to a branch of its own instead, `chore/update-texlive-packages-<branch built>-<hash of the list's path>`, and the run's summary links to its pull request, or to the page that opens one. Later runs reuse that branch, replacing the workflow's own commit when the list changes. They never overwrite a commit someone else made there. A list replaced while its pull request is open does not start that pull request's checks, since GitHub starts no workflow for the workflow's own pushes: close and reopen the pull request to run them. Until the pull request is merged, every run regenerates the list again.
 
 A run triggered by `pull_request` or `pull_request_target` never commits the list: the first builds a merge commit and the second the base branch, not the pull request's own branch. It still builds the PDF with the regenerated list and leaves a notice saying so, but each such run regenerates the list again. To keep it, let a run on the branch itself commit it: a push to the branch, or a manual run with `update_packages` on it.
 
@@ -128,7 +128,7 @@ Later jobs in the calling workflow read these as `needs.build.outputs.<name>`, w
 | `release_url`          | Web page of that release, or empty when none was published.                                                                                |
 | `compiled_with_errors` | `true` when the PDF was published although the compile reported errors, otherwise `false`.                                                 |
 | `package_list_updated` | `true` when the run regenerated the package list and it differs from the repository's, whether or not it was committed, otherwise `false`. |
-| `package_list_branch`  | The new branch the list was pushed to, where the branch built refuses direct pushes, or empty.                                             |
+| `package_list_branch`  | The branch that holds the new list, where the branch built refuses direct pushes, or empty.                                                |
 
 For example, to link each published PDF from its commit:
 
@@ -184,6 +184,6 @@ jobs:
       update_packages: ${{ inputs.update_packages || false }}
 ```
 
-Both PDFs are attached to the same `build-<short SHA>` release, each named after its root file, so give the root files different names. The release notes are those of whichever document published last. When both lists change in one run, each job commits its own; where the branch refuses direct pushes, each goes to a new branch of its own.
+Both PDFs are attached to the same `build-<short SHA>` release, each named after its root file, so give the root files different names. The release notes are those of whichever document published last. When both lists change in one run, each job commits its own; where the branch refuses direct pushes, each goes to a branch of its own.
 
 See [AGENTS.md](AGENTS.md) for the build flow and how the package list is generated.
