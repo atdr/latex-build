@@ -23,31 +23,51 @@ trap 'rm -rf "$scratch"' EXIT
 
 "$(dirname "$0")/setup-fonts.sh"
 
-# As in compile.sh, one line per message in the log, which is read below
-export max_print_line=10000
 options=()
 if [ "${SHELL_ESCAPE:-}" = true ]; then
   options=(-shell-escape)
   # The document may run programs from the caller's system_packages, whose
   # names install-system-packages.sh has checked. This image is Debian rather
-  # than the runner's Ubuntu, so a package it lacks only warns.
+  # than the runner's Ubuntu, so a package it lacks only warns, and each is
+  # installed on its own for the others not to fail with it.
   read -ra system_packages <<< "$(tr -s '[:space:]' ' ' \
     <<< "${SYSTEM_PACKAGES:-}")"
-  if [ "${#system_packages[@]}" -gt 0 ]; then
-    { apt-get update -q \
-      && DEBIAN_FRONTEND=noninteractive apt-get install -yq \
-        --no-install-recommends "${system_packages[@]}"; } \
-      || echo "::warning::Could not install system_packages in the full" \
-        "TeX Live image, so the package list may lack what the document" \
-        "uses with them"
-  fi
+  [ "${#system_packages[@]}" -eq 0 ] || apt-get update -q || true
+  for package in ${system_packages[@]+"${system_packages[@]}"}; do
+    DEBIAN_FRONTEND=noninteractive apt-get install -yq \
+      --no-install-recommends "$package" \
+      || echo "::warning::Could not install $package in the full TeX Live" \
+        "image, so the package list may lack what the document uses with it"
+  done
 fi
 
 # Compile once untraced, so that building any missing format (which reads
-# every installed language's hyphenation patterns) is not recorded
+# every installed language's hyphenation patterns) is not recorded. Then
+# remove every file that made, since a document can run a program only while
+# the program's output is missing.
+files() { find . -path ./.git -prune -o -type f -print0 | sort -z; }
+files > "$scratch/before"
 latexmk "$ENGINE" -r "$latexmkrc" -f -interaction=nonstopmode \
   ${options[@]+"${options[@]}"} "$ROOT_FILE" > /dev/null 2>&1
 latexmk -C "$ROOT_FILE" > /dev/null 2>&1
+files | comm -z -13 "$scratch/before" - | xargs -0r rm -f --
+
+# Record each TeX Live program that starts from here on, whichever program
+# or shell command starts it: a wrapper for each, found first in PATH, logs
+# its name and runs the real one
+bin=$(kpsewhich -var-value SELFAUTOLOC)
+mkdir "$scratch/bin"
+cat > "$scratch/wrapper" << EOF
+#!/bin/sh
+echo "\${0##*/}" >> "$scratch/programs"
+exec "$bin/\${0##*/}" "\$@"
+EOF
+chmod +x "$scratch/wrapper"
+for program in "$bin"/*; do
+  ln -s "$scratch/wrapper" "$scratch/bin/${program##*/}"
+done
+path=$PATH
+PATH="$scratch/bin:$PATH"
 
 # kpathsea logs every file it finds, including fonts XeTeX and xdvipdfmx
 # load, which latexmk's .fls record of TeX's own reads omits. -f carries on
@@ -57,6 +77,7 @@ KPATHSEA_DEBUG=32 latexmk "$ENGINE" -r "$latexmkrc" -f -recorder \
   ${options[@]+"${options[@]}"} "$ROOT_FILE" \
   > "$scratch/latexmk.out" 2> "$scratch/kpathsea.log"
 status=$?
+PATH=$path
 # Show the build output without the kpathsea debug lines
 cat "$scratch/latexmk.out"
 grep -v '^kdebug:' "$scratch/kpathsea.log" >&2 || true
@@ -67,9 +88,8 @@ if [ $status -ne 0 ] && [ ! -f "$pdf" ]; then
 fi
 
 root=$(kpsewhich -var-value TEXMFROOT)
-arch=$(basename "$(kpsewhich -var-value SELFAUTOLOC)")
+arch=$(basename "$bin")
 fls="$(basename "$ROOT_FILE" .tex).fls"
-log="$(basename "$ROOT_FILE" .tex).log"
 
 {
   # Files read from the TeX Live tree, relative to its root
@@ -85,19 +105,9 @@ log="$(basename "$ROOT_FILE" .tex).log"
   cat "$scratch/latexmk.out" "$scratch/kpathsea.log" | sed -nE \
     "s/^(Latexmk: )?Run number [0-9]+ of rule '([^ ']+).*/bin\/$arch\/\2/p"
   echo "bin/$arch/latexmk"
-  # Programs the document ran through shell escape, full or restricted. Those
-  # that are not TeX Live's have no owner below and add nothing.
-  sed -nE "s/.*runsystem\\(([^ )\"]+).*\\.\\.\\.executed.*/bin\/$arch\/\1/p" "$log"
+  # Programs that ran, those started through shell escape included
+  sed "s|^|bin/$arch/|" "$scratch/programs"
 } | sort -u > "$scratch/used.txt"
-
-# pdfTeX converts EPS figures by running repstopdf through its restricted
-# shell escape, which no record above sees. Where the build read epstopdf's
-# style, list repstopdf too, so that its owner is found below: epstopdf in
-# every release so far, which oberdiek (epstopdf-base.sty in TeX Live 2016)
-# does not depend on. A release without repstopdf simply adds nothing.
-if grep -qE '/epstopdf(-base)?\.sty$' "$scratch/used.txt"; then
-  echo "bin/$arch/repstopdf" >> "$scratch/used.txt"
-fi
 
 # latexmk names a custom dependency's rule after its file extensions, not the
 # program it runs, so find those programs by what the document writes and
