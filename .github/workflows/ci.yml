@@ -561,6 +561,29 @@ jobs:
       artifact_suffix: >-
         -system-fonts${{ matrix.engine }}-${{ matrix.texlive_version }}
 
+  # shell_escape and system_packages must reach both the full TeX Live image
+  # and the build with the regenerated list
+  shell-escape:
+    strategy:
+      fail-fast: false
+      matrix:
+        texlive_version: ["2016", latest]
+    uses: ./.github/workflows/build.yml
+    permissions:
+      contents: write
+    with:
+      root_file: tests/shell-escape/main.tex
+      engine: -pdf
+      texlive_version: ${{ matrix.texlive_version }}
+      package_list: tests/shell-escape/texlive-packages.txt
+      commit_package_list: false
+      publish_release: false
+      fail_on_errors: true
+      format_check: true
+      shell_escape: true
+      system_packages: python3-pygments sl
+      artifact_suffix: -shell-escape-${{ matrix.texlive_version }}
+
   # system_fonts: false leaves out the fonts, but not Ghostscript
   no-system-fonts:
     uses: ./.github/workflows/build.yml
@@ -765,6 +788,7 @@ jobs:
       - own_latexmkrc
       - publish_release_stub
       - root_at_repo_root
+      - shell-escape
       - shellcheck
       - system-fonts
       - system-packages

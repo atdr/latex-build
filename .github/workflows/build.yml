@@ -99,6 +99,13 @@ on:
           them by name
         type: boolean
         default: true
+      shell_escape:
+        description: >-
+          Let the document run any command on the runner (-shell-escape), as
+          minted, svg and gnuplottex need. Only for a document whose every
+          author you trust with write access to the repository
+        type: boolean
+        default: false
       artifact_suffix:
         description: Appended to artifact names, to keep them unique
         type: string
@@ -172,6 +179,7 @@ env:
   # Read by install-system-packages.sh, which checks each name
   SYSTEM_PACKAGES: ${{ inputs.system_packages }}
   SYSTEM_FONTS: ${{ inputs.system_fonts }}
+  SHELL_ESCAPE: ${{ inputs.shell_escape }}
 
 # Read-only unless a job asks for more: build_latex and update_packages widen
 # it to publish and commit, and format, which only reads, keeps it. Callers
@@ -440,6 +448,7 @@ jobs:
             -v "$LATEX_BUILD:/latex-build:ro" \
             -v "$fonts:/usr/local/share/fonts:ro" \
             -e ROOT_FILE -e ENGINE -e PACKAGE_LIST \
+            -e SHELL_ESCAPE -e SYSTEM_PACKAGES \
             "texlive/texlive:$IMAGE" /latex-build/scripts/list-packages.sh
           # Remove the full build's outputs (owned by the container's root
           # user), so the next build cannot reuse them

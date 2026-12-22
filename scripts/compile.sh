@@ -135,8 +135,11 @@ report() {
 # the first error, and a XeLaTeX build never reaches xdvipdfmx to write the
 # PDF. latexmk still exits non-zero when anything went wrong.
 # latexmkrc adds Overleaf's rules for glossaries and nomenclature.
+options=()
+[ "${SHELL_ESCAPE:-}" != true ] || options=(-shell-escape)
 latexmk "$ENGINE" -r "$(dirname "$0")/latexmkrc" -f -file-line-error \
-  -interaction=nonstopmode "$ROOT_FILE" 2>&1 | tee "$out" && exit 0
+  -interaction=nonstopmode ${options[@]+"${options[@]}"} "$ROOT_FILE" 2>&1 \
+  | tee "$out" && exit 0
 
 for file in $(missing_files); do
   report "\`$file\`" "$(provider "$file")"
