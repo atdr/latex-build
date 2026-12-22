@@ -5,14 +5,16 @@
 #
 # Before the install (no argument): when UPDATE is true, the list does not
 # exist, the run overrides the TeX Live release (OVERRIDE, other than
-# CONFIGURED), or the list was generated for another engine than ENGINE.
+# CONFIGURED), the list was generated for another engine than ENGINE, or
+# SHELL_ESCAPE is true and it was generated without.
 # After the install ("installed"): when INSTALL_OUTCOME is not success, or
 # the list was generated on another release than the one installed. That is
 # checked only now, since which release latest installs is known only once
 # installed.
 #
 # What the list was generated for is its "# TeX Live 2019, engine -xelatex"
-# line, which list-packages.sh writes. A list without one matches anything.
+# line, which list-packages.sh writes, with ", shell escape" at its end if
+# that was on. A list without one matches any release and engine.
 set -euo pipefail
 
 list=${PACKAGE_LIST:-texlive-packages.txt}
@@ -24,7 +26,8 @@ regenerate() {
 }
 
 generated_for() {
-  grep -E '^# TeX Live [0-9]{4}, engine [^ ]+$' "$list" | tail -n 1 || true
+  grep -E '^# TeX Live [0-9]{4}, engine [^ ,]+(, shell escape)?$' "$list" \
+    | tail -n 1 || true
 }
 
 case "${1:-}" in
@@ -37,10 +40,17 @@ case "${1:-}" in
       regenerate
     fi
     line=$(generated_for)
-    listed_engine=${line##* }
+    listed_engine=${line%, shell escape}
+    listed_engine=${listed_engine##* }
     if [ -n "$line" ] && [ "$listed_engine" != "$ENGINE" ]; then
       regenerate "$list was generated for engine $listed_engine, and" \
         "this build uses $ENGINE."
+    fi
+    # A program that is missing may leave the document without its output but
+    # with no error, which nothing after the compile would notice. The other
+    # way round, the list only has more than the build needs.
+    if [ "${SHELL_ESCAPE:-}" = true ] && [[ $line != *", shell escape" ]]; then
+      regenerate "$list was generated without shell_escape."
     fi
     ;;
   installed)

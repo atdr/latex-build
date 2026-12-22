@@ -66,7 +66,7 @@ Each build on the default branch is published as a release tagged `build-<short 
 
 The first run generates `texlive-packages.txt` and commits it. After that, the list is regenerated and committed automatically when the compile is missing a file or program that a TeX Live package provides, or a font loaded by name with `fontspec`. That covers new packages, BibTeX styles, fonts and tools (such as `biber`) in the document, and a new `root_file`.
 
-The list also records what it was generated for, in a comment line such as `# TeX Live 2019, engine -xelatex`, and is regenerated when that no longer matches the build: after a change of `engine`, a change of `texlive_version`, or, with `latest`, once TeX Live moves to a new release. The release compared is the one actually installed, so a list generated with `latest` in 2026 still matches a later switch to `texlive_version: "2026"`. A list that cannot be installed at all (a package renamed in a new release, for example) is regenerated too, with a warning on the run. A list without that line, as written before this check existed, counts as matching until it is next regenerated.
+The list also records what it was generated for, in a comment line such as `# TeX Live 2019, engine -xelatex`, and is regenerated when that no longer matches the build: after a change of `engine`, a change of `texlive_version`, when you turn on `shell_escape`, or, with `latest`, once TeX Live moves to a new release. The release compared is the one actually installed, so a list generated with `latest` in 2026 still matches a later switch to `texlive_version: "2026"`. A list that cannot be installed at all (a package renamed in a new release, for example) is regenerated too, with a warning on the run. A list without that line, as written before this check existed, counts as matching until it is next regenerated, except when `shell_escape` is on.
 
 To drop packages the document no longer uses, run the workflow manually (Actions tab → the workflow → Run workflow) with its `update_packages` input ticked. Automatic regeneration only happens when something above calls for it, so they otherwise stay listed.
 
@@ -92,7 +92,9 @@ Some packages run other programs while the document compiles: `minted` runs Pygm
       system_packages: python3-pygments
 ```
 
-**With `shell_escape: true`, the document can run any command on the runner.** That includes every `.tex`, `.sty` and `.cls` file in the repository. A command can change what the job's later steps do, and those steps hold a token that can write to the repository. So turn it on only if you trust everyone who can change the document with write access to the repository. Never use it in a workflow triggered by `pull_request_target` that builds a pull request's own files. This is why it is off by default, unlike on Overleaf.
+**With `shell_escape: true`, the document can run any command on the runner.** That includes every `.tex`, `.sty` and `.cls` file in the repository. A command can change what the job's later steps do, and those steps hold a token that can write to the repository. So turn it on only if you trust everyone who can change the document with write access to the repository. This is why it is off by default, unlike on Overleaf.
+
+**Turning it off does not make a document you do not trust safe to build.** latexmk also runs whatever commands a `.latexmkrc` in the repository contains, whether `shell_escape` is on or off. So never call this workflow from one triggered by `pull_request_target` that builds a pull request's own files.
 
 `minted` in recent TeX Live releases works without it, since TeX Live allows the program it runs.
 

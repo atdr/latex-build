@@ -7,7 +7,8 @@
 \documentclass{article}
 \usepackage{minted}
 \immediate\write18{test -e shell-escape-test.tex
-  || (test -e /usr/games/sl && "texcount" -version > texcount.txt
+  || (test -e /usr/games/sl && mkdir counts
+    && "texcount" -version > counts/main.txt
 && echo '\string\usepackage{soul}' > shell-escape-test.tex)}
 \input{shell-escape-test.tex}
 \begin{document}

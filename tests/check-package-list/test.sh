@@ -87,6 +87,21 @@ fi
 # The last line counts, as list-packages.sh rewrites any earlier one
 list "# TeX Live 2016, engine -xelatex" "# TeX Live 2016, engine -pdf"
 expect "last header line" false
+# shell_escape: a list made without it may lack the programs it runs
+SHELL_ESCAPE=true expect "shell escape turned on" true
+if ! grep -q 'generated without shell_escape' "$work/out.log"; then
+  fail "shell escape turned on: no notice saying so"
+fi
+SHELL_ESCAPE=false expect "shell escape off" false
+list
+SHELL_ESCAPE=true expect "shell escape, headerless list" true
+list "# TeX Live 2016, engine -pdf, shell escape"
+SHELL_ESCAPE=true expect "shell escape, same engine" false
+SHELL_ESCAPE=false expect "shell escape turned off" false
+ENGINE=-xelatex SHELL_ESCAPE=true expect "shell escape, other engine" true
+if ! grep -q 'generated for engine -pdf,' "$work/out.log"; then
+  fail "shell escape, other engine: no notice naming the engine"
+fi
 rm "$PACKAGE_LIST"
 expect "no list" true
 
@@ -105,6 +120,8 @@ if ! grep -q 'generated on TeX Live 2016.*installed TeX Live 2026' \
   "$work/out.log"; then
   fail "installed a later release: no notice naming both releases"
 fi
+list "# TeX Live 2016, engine -pdf, shell escape"
+expect "installed the listed release, shell escape" false installed
 # The engine is checked before the install only
 list "# TeX Live 2016, engine -xelatex"
 expect "installed, other engine" false installed

@@ -43,14 +43,16 @@ fi
 
 # Compile once untraced, so that building any missing format (which reads
 # every installed language's hyphenation patterns) is not recorded. Then
-# remove every file that made, since a document can run a program only while
-# the program's output is missing.
-files() { find . -path ./.git -prune -o -type f -print0 | sort -z; }
-files > "$scratch/before"
+# remove everything that made, since a document can run a program only while
+# the program's output is missing. In reverse order, a directory comes after
+# what is in it.
+paths() { find . -path ./.git -prune -o -print0 | LC_ALL=C sort -z; }
+paths > "$scratch/before"
 latexmk "$ENGINE" -r "$latexmkrc" -f -interaction=nonstopmode \
   ${options[@]+"${options[@]}"} "$ROOT_FILE" > /dev/null 2>&1
 latexmk -C "$ROOT_FILE" > /dev/null 2>&1
-files | comm -z -13 "$scratch/before" - | xargs -0r rm -f --
+paths | LC_ALL=C comm -z -13 "$scratch/before" - | LC_ALL=C sort -rz \
+  | xargs -0r rm -df --
 
 # Record each TeX Live program that starts from here on, whichever program
 # or shell command starts it: a wrapper for each, found first in PATH, logs
@@ -153,13 +155,15 @@ packages=$(
 # package names differ between releases and each engine runs its own program
 year=$("$(dirname "$0")/texlive-year.sh") || exit 1
 generated_for="# TeX Live $year, engine $ENGINE"
+[ "${SHELL_ESCAPE:-}" != true ] || generated_for="$generated_for, shell escape"
 
 {
   # Keep the file's comment header, but for the line naming what it was
   # generated for, which is rewritten
   if [ -f "$list" ]; then
     sed -n '/^#/p' "$list" \
-      | grep -vE '^# TeX Live [0-9]{4}, engine [^ ]+$' || true
+      | grep -vE '^# TeX Live [0-9]{4}, engine [^ ,]+(, shell escape)?$' \
+      || true
   else
     echo "# TeX Live packages to install (tlmgr package names);" \
       "\`#\` starts a comment."
