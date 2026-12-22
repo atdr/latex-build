@@ -52,10 +52,13 @@ missing_fonts() {
 }
 
 # Programs latexmk could not run: the shell's "biber: not found" (dash) or
-# "biber: command not found" (bash), or Perl's "Can't exec "biber"".
+# "biber: command not found" (bash), or Perl's "Can't exec "biber"". For one
+# the document runs through shell escape, the shell's message can follow what
+# TeX has already written on that line.
 missing_programs() {
   sed -nE \
     -e 's/^([a-z]*sh: (line )?[0-9]+: )?([^ :]+): (command )?not found$/\3/p' \
+    -e 's/.*[^a-z][a-z]*sh: (line )?[0-9]+: ([^ :]+): (command )?not found$/\2/p' \
     -e "s/^Can't exec \"([^\"]+)\".*/\\1/p" \
     "$out" 2>/dev/null | sort -u
 }
@@ -131,15 +134,39 @@ report() {
   fi
 }
 
+# Fails the step if report found a missing package, telling the workflow to
+# regenerate the package list
+hand_over() {
+  [ "$missing_package" = true ] || return 0
+  echo "missing_packages=true" >> "${GITHUB_OUTPUT:-/dev/null}"
+  exit 1
+}
+
 # -f carries on past errors, as Overleaf does; without it latexmk stops at
 # the first error, and a XeLaTeX build never reaches xdvipdfmx to write the
 # PDF. latexmk still exits non-zero when anything went wrong.
 # latexmkrc adds Overleaf's rules for glossaries and nomenclature.
 options=()
 [ "${SHELL_ESCAPE:-}" != true ] || options=(-shell-escape)
-latexmk "$ENGINE" -r "$(dirname "$0")/latexmkrc" -f -file-line-error \
+if latexmk "$ENGINE" -r "$(dirname "$0")/latexmkrc" -f -file-line-error \
   -interaction=nonstopmode ${options[@]+"${options[@]}"} "$ROOT_FILE" 2>&1 \
-  | tee "$out" && exit 0
+  | tee "$out"; then
+  [ "${SHELL_ESCAPE:-}" = true ] || exit 0
+  # TeX does not notice when a program the document runs is missing, and the
+  # shell may leave an empty file in place of its output. A document can also
+  # try programs it does not need, so one that no package has only warns.
+  for program in $(missing_programs); do
+    package=$(program_provider "$program")
+    if [ -n "$package" ]; then
+      report "the program \`$program\`" "$package"
+    else
+      echo "::warning::The document ran the program $program, which is not" \
+        "installed. If it needs it, add its package to system_packages."
+    fi
+  done
+  hand_over
+  exit 0
+fi
 
 for file in $(missing_files); do
   report "\`$file\`" "$(provider "$file")"
@@ -163,11 +190,7 @@ while IFS= read -r font; do
     missing_package=true
   fi
 done < <(missing_fonts)
-if [ "$missing_package" = true ]; then
-  # Tells the workflow to regenerate the package list
-  echo "missing_packages=true" >> "${GITHUB_OUTPUT:-/dev/null}"
-  exit 1
-fi
+hand_over
 
 # latexmk failed, but not on a missing TeX Live file, and still wrote a PDF
 # (e.g. on a figure missing from the repository, a BibTeX "no citations"

@@ -342,6 +342,8 @@ jobs:
           - {name: glossary, engine: -pdf}
           - {name: glossary-xindy, engine: -pdf}
           - {name: nomenclature, engine: -pdf}
+          # Compiles without an error, so only the shell's message shows it
+          - {name: missing-program, engine: -pdf, shell_escape: true}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -362,6 +364,7 @@ jobs:
         env:
           ROOT_FILE: tests/${{ matrix.document.name }}/main.tex
           ENGINE: ${{ matrix.document.engine }}
+          SHELL_ESCAPE: ${{ matrix.document.shell_escape }}
         run: scripts/compile.sh
       - name: Check that a missing package was flagged
         env:

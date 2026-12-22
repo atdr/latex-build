@@ -1,0 +1,9 @@
+# Package list for the missing_packages job in ci.yml: what this document
+# needs on TeX Live latest, but without texcount, which it runs through shell
+# escape
+amsfonts
+kpathsea
+l3kernel
+latex
+latex-bin
+latexmk
