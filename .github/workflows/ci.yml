@@ -642,6 +642,18 @@ jobs:
       - name: Test install-system-packages.sh
         run: tests/install-system-packages/test.sh
 
+  # pull-image.sh against a stub docker, since the downloads above seldom fail
+  pull_image_retry:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Set up Git repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Test pull-image.sh
+        run: tests/pull-image/test.sh
+
   # commit_package_list is off for every build above, so this runs
   # commit-package-list.sh directly against a local bare repository: the
   # fast-forward push, the replay onto a branch that moved, an upstream list
@@ -771,6 +783,7 @@ jobs:
       - system-fonts
       - system-packages
       - system_packages_check
+      - pull_image_retry
       - system_packages_retry
       - version-override
     timeout-minutes: 5
