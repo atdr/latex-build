@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Runs scripts/publish-release.sh against a stub gh that records its calls and
 # returns scripted results: a new release, a rebuild of an existing one, and
-# the create race. Run from anywhere; needs only bash and git.
+# the create race. Run from anywhere; needs only bash, git
+# and jq.
 set -euo pipefail
 
 repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
@@ -30,12 +31,40 @@ printf '%q ' "$@" >> "$GH_LOG"
 echo >> "$GH_LOG"
 case "$1 $2" in
   "release view")
+    # The query of settle_flags, on state the scenario sets and the calls
+    # below change
+    if [[ "$*" == *isPrerelease* ]]; then
+      for arg; do :; done
+      jq -r "$arg" "$GH_STATE/release"
+      # Another job acts after the first query, if the scenario says so
+      if [ -n "${THEN:-}" ] && [ ! -e "$GH_STATE/then" ]; then
+        touch "$GH_STATE/then"
+        echo "$THEN" > "$GH_STATE/release"
+      fi
+      exit
+    fi
     n=$(cat "$GH_STATE/views" 2> /dev/null || echo 0)
     echo $((n + 1)) > "$GH_STATE/views"
     [ "$n" -ge "${VIEW_FAILS:-0}" ]
     ;;
   "release create")
     [ -z "${CREATE_FAILS:-}" ]
+    ;;
+  "release edit")
+    for arg; do
+      case $arg in
+        --prerelease) set_to=true ;;
+        --prerelease=false) set_to=false ;;
+        *) continue ;;
+      esac
+      jq ".isPrerelease = $set_to" "$GH_STATE/release" > "$GH_STATE/new"
+      mv "$GH_STATE/new" "$GH_STATE/release"
+    done
+    ;;
+  "api repos/"*)
+    [ -n "${COMPARE:-}" ] || exit 1
+    for arg; do :; done
+    jq -r "$arg" <<< "$COMPARE"
     ;;
 esac
 STUB
@@ -61,6 +90,7 @@ fail() {
 run_case() {
   rm -rf "$GH_STATE"
   mkdir "$GH_STATE"
+  echo "${RELEASE:-}" > "$GH_STATE/release"
   : > "$GH_LOG"
   : > "$GITHUB_OUTPUT"
   status=0
@@ -140,6 +170,115 @@ VIEW_FAILS=2 CREATE_FAILS=1 run_case create-failure 1
 expect_log create-failure "$view" "$create" "$view"
 # A failed publish names no release
 expect_output create-failure
+
+# prerelease_on_errors. RELEASE is the release after this job's upload, and
+# THEN what another job makes of it after this one first looks.
+export PRERELEASE_ON_ERRORS=true
+errors='doc.pdf (compiled with errors)'
+# release PRERELEASE [LABEL]...: a release whose PDFs have these labels
+release() {
+  jq -cn --argjson prerelease "$1" '{isPrerelease: $prerelease,
+    assets: [$ARGS.positional[] | {label: .}]}' --args "${@:2}"
+}
+other="b.pdf (compiled with errors)"
+# What GitHub's compare API answers: compare STATUS AHEAD_BY [AUTHOR
+# COMMITTER MESSAGE]...
+compare() {
+  jq -n --arg status "$1" --argjson ahead "$2" '{status: $status,
+    ahead_by: $ahead, commits: [$ARGS.positional as $a
+      | range(0; $a | length; 3)
+      | {commit: {author: {name: $a[.]}, committer: {name: $a[. + 1]},
+          message: $a[. + 2]}}]}' \
+    --args "${@:3}"
+}
+bot='github-actions[bot]'
+list_commit='chore: update TeX Live package list'
+
+demote=$(line release edit "$tag" --prerelease --latest=false)
+promote=$(line release edit "$tag" --prerelease=false --latest=true)
+restore=$(line release edit "$tag" --prerelease=false --latest=false)
+upload_errors=$(line release upload "$tag" "doc.pdf#$errors" --clobber)
+edit_errors=$(line release edit "$tag" --notes "$warned")
+create_errors=$(line release create "$tag" "doc.pdf#$errors" \
+  --target "$SHA" --title "$title" --notes "$warned" --prerelease)
+
+# expect_changes NAME LINE...: the calls that change something must equal
+# LINEs, in order, and the last state must agree with the labels
+expect_changes() {
+  local settled
+  grep -E '^release (create|upload|edit)' "$GH_LOG" > "$work/changes.log" \
+    || true
+  mv "$work/changes.log" "$GH_LOG"
+  expect_log "$@"
+  settled=$(jq '.isPrerelease == any(.assets[]; .label // ""
+    | endswith("(compiled with errors)"))' "$GH_STATE/release")
+  [ "$settled" = true ] || fail "$1: the flag does not match the PDFs"
+}
+
+# A new release: a prerelease only for a PDF that compiled with errors
+RELEASE=$(release false "") VIEW_FAILS=1 run_case prerelease-clean 0
+expect_changes prerelease-clean "$create"
+export WARNING="compiled with errors"
+RELEASE=$(release true "$errors") VIEW_FAILS=1 run_case prerelease-errors 0
+expect_changes prerelease-errors "$create_errors"
+expect_output prerelease-errors "${outputs[@]}"
+# Another job made it an ordinary release before the PDF was in it
+RELEASE=$(release false "$errors") VIEW_FAILS=1 run_case create-cleared 0
+expect_changes create-cleared "$create_errors" "$demote"
+
+# A rebuild with errors turns a clean release into a prerelease, before the
+# PDF with errors is in it
+RELEASE=$(release false "$errors") run_case turns-bad 0
+expect_changes turns-bad "$demote" "$upload_errors" "$edit_errors"
+unset WARNING
+
+# A clean rebuild clears it: "Latest" only where no commit followed this one,
+# other than the workflow's own package list commits
+export RELEASE
+RELEASE=$(release true "")
+COMPARE=$(compare identical 0) run_case turns-clean 0
+grep -qF "compare/$SHA...refs/heads/main" "$GH_LOG" \
+  || fail "turns-clean: did not compare with the branch"
+expect_changes turns-clean "$upload" "$edit" "$promote"
+COMPARE=$(compare ahead 1 "$bot" "$bot" "$list_commit") \
+  run_case list-commit 0
+expect_changes list-commit "$upload" "$edit" "$promote"
+COMPARE=$(compare ahead 2 "$bot" "$bot" "$list_commit" me me "docs: x") \
+  run_case turns-clean-old 0
+expect_changes turns-clean-old "$upload" "$edit" "$restore"
+COMPARE=$(compare ahead 1 "$bot" me "$list_commit") \
+  run_case rebased-list-commit 0
+expect_changes rebased-list-commit "$upload" "$edit" "$restore"
+COMPARE=$(compare diverged 0) run_case rewritten-branch 0
+expect_changes rewritten-branch "$upload" "$edit" "$restore"
+
+# If the branch cannot be looked up, the job fails, still a prerelease
+run_case lookup-failure 1
+[ "$(jq .isPrerelease "$GH_STATE/release")" = true ] \
+  || fail "lookup-failure: cleared the prerelease"
+expect_output lookup-failure
+
+# Another job adds a PDF with errors while this one clears the prerelease
+THEN=$(release true "" "$other") COMPARE=$(compare identical 0) \
+  run_case concurrent-errors 0
+expect_changes concurrent-errors "$upload" "$edit" "$promote" "$demote"
+
+# Another job replaces the last PDF with errors while this one, having seen
+# its label, makes the release a prerelease
+RELEASE=$(release false "" "$other")
+THEN=$(release false "" "") COMPARE=$(compare identical 0) \
+  run_case concurrent-clean 0
+expect_changes concurrent-clean "$upload" "$edit" "$demote" "$promote"
+
+# Another document in the release still has errors, so it stays a prerelease
+RELEASE=$(release true "" "$other")
+run_case other-document 0
+expect_changes other-document "$upload" "$edit"
+
+# A clean release that is rebuilt clean keeps its flags
+RELEASE='{"isPrerelease": false, "assets": [{"label": null}]}'
+run_case stays-clean 0
+expect_changes stays-clean "$upload" "$edit"
 
 if [ "$failures" -ne 0 ]; then
   echo "$failures check(s) failed"

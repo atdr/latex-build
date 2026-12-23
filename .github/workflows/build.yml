@@ -47,6 +47,12 @@ on:
           on other branches) upload it as a run artifact
         type: boolean
         default: true
+      prerelease_on_errors:
+        description: >-
+          Publish a PDF that compiled with errors as a prerelease, so the
+          repository's latest release stays the last clean build
+        type: boolean
+        default: false
       fail_on_errors:
         description: >-
           Fail instead of publishing a PDF that compiled with errors (for
@@ -333,6 +339,7 @@ jobs:
         env: &publish_env
           GH_TOKEN: ${{ github.token }}
           SHA: ${{ github.sha }}
+          PRERELEASE_ON_ERRORS: ${{ inputs.prerelease_on_errors }}
           WARNING: >-
             ${{ steps.compile.outputs.compiled_with_errors
             && 'Compiled with errors; see the run-log artifact.' || '' }}
