@@ -59,6 +59,12 @@ on:
           tests; Overleaf publishes it)
         type: boolean
         default: false
+      keep_releases:
+        description: >-
+          Delete old build releases and their tags after publishing, keeping
+          this many of the newest for each PDF. 0 keeps them all
+        type: number
+        default: 0
       lint:
         description: >-
           Run chktex on the root file and the files it inputs, reporting its
@@ -336,6 +342,17 @@ jobs:
             ${{ steps.compile.outputs.compiled_with_errors
             && 'Compiled with errors; see the run-log artifact.' || '' }}
         run: '"$LATEX_BUILD/scripts/publish-release.sh"'
+      - name: Prune old releases
+        # Not after a build with errors, so that a run of those deletes
+        # nothing
+        if: >-
+          ${{ inputs.keep_releases != 0 && steps.release.outcome == 'success'
+          && !steps.compile.outputs.compiled_with_errors }}
+        env: &prune_env
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.sha }}
+          KEEP_RELEASES: ${{ inputs.keep_releases }}
+        run: '"$LATEX_BUILD/scripts/prune-releases.sh"'
       - name: Name PDF
         id: pdf
         if: ${{ steps.compile.outcome == 'success' }}
@@ -533,6 +550,12 @@ jobs:
           && github.ref_name == github.event.repository.default_branch }}
         env: *publish_env
         run: '"$LATEX_BUILD/scripts/publish-release.sh"'
+      - name: Prune old releases
+        if: >-
+          ${{ inputs.keep_releases != 0 && steps.release.outcome == 'success'
+          && !steps.compile.outputs.compiled_with_errors }}
+        env: *prune_env
+        run: '"$LATEX_BUILD/scripts/prune-releases.sh"'
       - name: Name PDF
         id: pdf
         run: *name_pdf
