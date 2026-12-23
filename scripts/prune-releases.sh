@@ -14,9 +14,10 @@
 #   - copies are counted for each PDF name, as documents that share a
 #     repository are not all built each time, and the last PDF of one that
 #     seldom changes must not go because another changes often;
-#   - the release just published (SHA), the latest one and the newest clean
-#     one before SHA always stay. Another document's job can still turn SHA's
-#     into a prerelease, and "Latest" then needs one to go back to.
+#   - the release just published (SHA) and the latest one always stay, and so
+#     does the newest clean copy of each PDF outside SHA's. Another document's
+#     job can still turn SHA's into a prerelease, and "Latest" then needs one
+#     to go back to.
 #
 # Releases are ordered by the date of their commit, as GitHub does for
 # "Latest". The PDF is already published, so a problem here is a warning,
@@ -65,22 +66,23 @@ fi
 # The first select is what makes a release this workflow's own. One without
 # a PDF may be being published right now, so it stays. Prints an ID and a tag
 # for each release to delete, oldest first.
+# unique_by: a release published between two pages of the list moves another
+# onto both.
 old=$(jq -rs --argjson keep "$KEEP_RELEASES" --arg latest "$latest" \
   --arg current "build-${SHA::7}" '
   [.[] | select((.tag | test("^build-[0-9a-f]{7}$"))
     and .author == "github-actions[bot]"
     and (.draft | not) and (.pdfs | length > 0))]
-  | sort_by(.date, .published) | reverse
-  | ([.[] | select((.prerelease | not) and .tag != $current)][0].tag)
-    as $fallback
+  | unique_by(.id) | sort_by(.date, .published) | reverse
   | reduce .[] as $r ({copies: {}, old: []};
-      (.copies as $c | all($r.pdfs[]; ($c[.] // 0) >= $keep)) as $spare
+      (.copies as $c | all($r.pdfs[]; ($c[.] // [])
+        | length >= $keep and any(.[]; . != $current))) as $spare
       | if $spare then .old += [$r]
         elif $r.prerelease then .
-        else reduce $r.pdfs[] as $pdf (.; .copies[$pdf] += 1) end)
+        else reduce $r.pdfs[] as $pdf (.; .copies[$pdf] += [$r.tag]) end)
   | .old
   | map(select(.files == (.pdfs | length)
-      and ([.tag] | inside([$latest, $current, $fallback]) | not)))
+      and ([.tag] | inside([$latest, $current]) | not)))
   | reverse[] | "\(.id) \(.tag)"
 ' <<< "$releases")
 [ -n "$old" ] || exit 0

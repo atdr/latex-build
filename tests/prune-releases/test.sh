@@ -143,7 +143,17 @@ KEEP_RELEASES=1 LATEST="" expect "only one clean, no latest release"
 
 # With one to keep, the newest clean one before this build stays too
 releases "$new" "$(release 08 build-0000008 main.pdf "$pre")" "$three" "$two"
-KEEP_RELEASES=1 expect "a clean one to go back to" 0000002 0000008
+KEEP_RELEASES=1 expect "a clean one to go back to" 0000002
+
+# That holds for each PDF
+releases "$(release 09 build-fffffff main.pdf,b.pdf)" \
+  "$(release 08 build-0000008 b.pdf)" "$three" \
+  "$(release 02 build-0000002 main.pdf,b.pdf)"
+KEEP_RELEASES=1 expect "a clean one of each PDF" 0000002
+
+# A release that two pages of the list both have is one copy
+releases "$new" "$three" "$three" "$two" "$one"
+KEEP_RELEASES=3 expect "listed twice" 0000001
 
 # Only uploaded PDFs are copies, and a release with anything else stays
 upload='.assets += [{name: "b.pdf", state: "starter"}]'

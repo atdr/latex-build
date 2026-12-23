@@ -72,7 +72,7 @@ By default the latest release is the last build, even one that compiled with err
 
 Every build on the default branch adds a release and a tag, and by default none is ever deleted. Set `keep_releases: 20`, for example, to keep the 20 newest releases of each PDF and delete older ones, with their tags, after each build without errors. **A deleted release and its PDF cannot be restored.**
 
-- Only the workflow's own releases are deleted: those tagged `build-<short SHA>` that `github-actions[bot]` made. The latest release, the one just published and the newest one before it without errors always stay, and so does a release that holds any file other than PDFs.
+- Only the workflow's own releases are deleted: those tagged `build-<short SHA>` that `github-actions[bot]` made. The latest release and the one just published always stay, and so does the newest other release of each PDF, so `1` keeps two. A release that holds any file other than PDFs stays too.
 - To keep a version for good, such as one you submitted, make a release of your own for it and attach the PDF.
 - Prereleases do not count towards the number, so with `prerelease_on_errors` builds with errors never push out a clean one. Without it, builds with errors are ordinary releases and do count.
 - When several documents share a repository, a release stays as long as it holds one of the newest copies of any PDF. Give each job the same number, since a job with a lower one deletes by that.
