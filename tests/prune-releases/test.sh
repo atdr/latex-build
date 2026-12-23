@@ -10,8 +10,8 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
 # The stub serves RELEASES and LATEST (none if empty). LATEST_ERROR and
-# LIST_FAILS make those calls fail; deleting DELETE_FAILS fails, and that
-# release still exists unless GONE is set.
+# LIST_FAILS make those calls fail. Deleting the release or tag DELETE_FAILS
+# ("release build-..." or "tag build-...") fails with DELETE_ERROR.
 mkdir "$work/bin"
 cat > "$work/bin/gh" <<'STUB'
 #!/usr/bin/env bash
@@ -32,12 +32,17 @@ case "$*" in
     [ -z "${LIST_FAILS:-}" ] || exit 1
     jq -c "$last" <<< "$RELEASES"
     ;;
-  "release delete "*" --yes --cleanup-tag")
-    [ "$3" != "${DELETE_FAILS:-}" ] || exit 1
-    echo "$3" >> "$DELETED"
-    ;;
-  "release view "*)
-    [ -z "${GONE:-}" ]
+  "api --method DELETE repos/owner/repo/releases/"* | \
+    "api --method DELETE repos/owner/repo/git/refs/tags/build-"*)
+    # The IDs are made from the tags, see release()
+    what="release build-${4##*/id-}"
+    [[ $4 == */releases/* ]] || what="tag ${4##*/}"
+    echo "$what" >> "$TRIED"
+    if [ "$what" = "${DELETE_FAILS:-}" ]; then
+      echo "gh: $DELETE_ERROR" >&2
+      exit 1
+    fi
+    echo "$what" >> "$DELETED"
     ;;
   *)
     echo "unexpected call: gh $*" >&2
@@ -49,17 +54,24 @@ chmod +x "$work/bin/gh"
 
 export PATH="$work/bin:$PATH"
 export GITHUB_REPOSITORY=owner/repo
-export DELETED="$work/deleted"
+export DELETED="$work/deleted" TRIED="$work/tried"
 export SHA=fffffff000000000000000000000000000000000
 
 failures=0
 # expect NAME [TAG]...: runs the script, which must succeed and delete
-# exactly these, in order
+# exactly these releases, each followed by its tag, in order
 expect() {
-  local name=$1 want
+  local name=$1 want tag
   shift
-  want=$([ "$#" -eq 0 ] || printf 'build-%s\n' "$@")
+  want=$(for tag; do printf '%s build-%s\n' release "$tag" tag "$tag"; done)
+  expect_calls "$name" "$want"
+}
+
+# expect_calls NAME DELETIONS: the same, with the deletions spelled out
+expect_calls() {
+  local name=$1 want=$2
   : > "$DELETED"
+  : > "$TRIED"
   if ! "$script" > "$work/out.log" 2>&1; then
     echo "FAIL: $name: the script failed"
     cat "$work/out.log"
@@ -82,10 +94,11 @@ expect_warning() {
 # day of January, with these PDFs (comma separated) and jq CHANGES
 release() {
   jq -cn --arg date "2026-01-$1T00:00:00Z" --arg tag "$2" \
-    --arg pdfs "${3-main.pdf}" '{tag_name: $tag, draft: false,
+    --arg pdfs "${3-main.pdf}" '{id: ($tag | sub("^build-"; "id-")),
+      tag_name: $tag, draft: false,
       author: {login: "github-actions[bot]"}, prerelease: false,
       created_at: $date, published_at: $date,
-      assets: ($pdfs | split(",") | map({name: .}))} | '"${4:-.}"
+      assets: ($pdfs | split(",") | map({name: ., state: "uploaded"}))} | '"${4:-.}"
 }
 releases() { RELEASES=$(printf '%s\n' "$@" | jq -s .); }
 export RELEASES LATEST=build-fffffff KEEP_RELEASES=2
@@ -128,6 +141,19 @@ releases "$(release 08 build-0000008 main.pdf "$pre")" \
   "$(release 07 build-0000007 main.pdf "$pre")" "$one"
 KEEP_RELEASES=1 LATEST="" expect "only one clean, no latest release"
 
+# With one to keep, the newest clean one before this build stays too
+releases "$new" "$(release 08 build-0000008 main.pdf "$pre")" "$three" "$two"
+KEEP_RELEASES=1 expect "a clean one to go back to" 0000002 0000008
+
+# Only uploaded PDFs are copies, and a release with anything else stays
+upload='.assets += [{name: "b.pdf", state: "starter"}]'
+notes='.assets += [{name: "notes.txt", state: "uploaded"}]'
+releases "$new" "$(release 08 build-0000008 main.pdf \
+  '.assets[0].state = "starter"')" "$(release 07 build-0000007 notes.txt)" \
+  "$three" "$(release 02 build-0000002 main.pdf "$upload")" \
+  "$(release 02 build-0000004 main.pdf "$notes")" "$one"
+expect "unfinished uploads and other files" 0000001
+
 # Copies are counted for each PDF: b.pdf was last built long ago, and
 # build-0000002 holds a newest copy of only one of its two
 releases "$new" "$(release 08 build-0000008)" "$three" \
@@ -147,11 +173,28 @@ expect_warning "latest unknown"
 LIST_FAILS=1 expect "list failure"
 expect_warning "list failure"
 
-# A release that cannot be deleted ends it, one already deleted does not
-DELETE_FAILS=build-0000001 expect "cannot delete"
-expect_warning "cannot delete"
-DELETE_FAILS=build-0000001 GONE=1 expect "already deleted" 0000002
+# A release or tag that cannot be deleted ends it, one that is gone does not
+export DELETE_ERROR="Forbidden (HTTP 403)"
+DELETE_FAILS="release build-0000001" expect "cannot delete a release"
+expect_warning "cannot delete a release"
+DELETE_FAILS="tag build-0000001" expect_calls "cannot delete a tag" \
+  "release build-0000001"
+expect_warning "cannot delete a tag"
+DELETE_FAILS="release build-0000001" DELETE_ERROR="Not Found (HTTP 404)" \
+  expect_calls "release gone" "tag build-0000001
+release build-0000002
+tag build-0000002"
+DELETE_FAILS="tag build-0000001" \
+  DELETE_ERROR="Reference does not exist (HTTP 422)" \
+  expect_calls "tag gone" "release build-0000001
+release build-0000002
+tag build-0000002"
+
+# The limit counts attempts, so releases that are gone use it up too
 MAX_DELETIONS=1 expect "limit for one run" 0000001
+MAX_DELETIONS=1 DELETE_FAILS="release build-0000001" \
+  DELETE_ERROR="Not Found (HTTP 404)" expect_calls "limit with one gone" \
+  "tag build-0000001"
 
 if [ "$failures" -ne 0 ]; then
   echo "$failures check(s) failed"

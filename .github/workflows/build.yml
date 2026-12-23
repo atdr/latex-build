@@ -347,6 +347,7 @@ jobs:
         # nothing
         if: >-
           ${{ inputs.keep_releases != 0 && steps.release.outcome == 'success'
+          && github.ref_type == 'branch'
           && !steps.compile.outputs.compiled_with_errors }}
         env: &prune_env
           GH_TOKEN: ${{ github.token }}
@@ -553,6 +554,7 @@ jobs:
       - name: Prune old releases
         if: >-
           ${{ inputs.keep_releases != 0 && steps.release.outcome == 'success'
+          && github.ref_type == 'branch'
           && !steps.compile.outputs.compiled_with_errors }}
         env: *prune_env
         run: '"$LATEX_BUILD/scripts/prune-releases.sh"'
