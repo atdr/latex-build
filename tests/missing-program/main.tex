@@ -1,0 +1,7 @@
+% Needs shell_escape: true. Without texcount, the shell still makes an empty
+% count.txt, so TeX reports no error and the PDF lacks the count.
+\documentclass{article}
+\begin{document}
+\immediate\write18{texcount -1 -sum tests/missing-program/main.tex > count.txt}
+Words: \input{count.txt}.
+\end{document}

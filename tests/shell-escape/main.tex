@@ -1,0 +1,21 @@
+% Needs shell_escape: true, and system_packages: python3-pygments sl.
+% minted runs a highlighter, which before TeX Live 2024 needs full shell
+% escape. The soul package is loaded only if both sl, from system_packages,
+% and texcount, from TeX Live, run. A regenerated list that lacks texcount, or
+% that was made without sl, then fails the build with it. The command does
+% nothing once its output exists, so the list must be made without that file.
+\documentclass{article}
+\usepackage{minted}
+\immediate\write18{test -e shell-escape-test.tex
+  || (test -e /usr/games/sl && mkdir counts
+    && "texcount" -version > counts/main.txt
+&& echo '\string\usepackage{soul}' > shell-escape-test.tex)}
+\input{shell-escape-test.tex}
+\begin{document}
+\begin{minted}{python}
+def highlighted(x):
+    return x + 1
+\end{minted}
+
+\ul{sl is installed.}
+\end{document}
