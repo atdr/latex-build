@@ -426,10 +426,16 @@ jobs:
         env:
           SELECT_IMAGE: true
         run: '"$LATEX_BUILD/scripts/select-texlive.sh"'
+      - name: Pull full TeX Live image
+        # Downloads all of TeX Live (~2 min). A step of its own, so that a
+        # slow or repeated download does not count towards the time below
+        timeout-minutes: 20
+        env:
+          IMAGE: ${{ steps.texlive.outputs.image }}
+        run: '"$LATEX_BUILD/scripts/pull-image.sh" "texlive/texlive:$IMAGE"'
       - name: List packages the document uses
         id: list
-        # Downloads all of TeX Live (~2 min); a generous timeout in case the
-        # compile hangs instead of erroring
+        # A generous timeout in case the compile hangs instead of erroring
         timeout-minutes: 20
         env:
           IMAGE: ${{ steps.texlive.outputs.image }}
