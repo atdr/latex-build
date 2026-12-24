@@ -236,8 +236,19 @@ jobs:
           # Outside the workspace, so git clean and the build never see it
           dir="$RUNNER_TEMP/latex-build"
           git init -q "$dir"
-          git -C "$dir" fetch -q --depth 1 \
-            https://github.com/atdr/latex-build.git "$REF"
+          # GitHub now and then refuses a fetch. No script is here yet to
+          # retry it with.
+          for wait in 10 20 40 0; do
+            git -C "$dir" fetch -q --depth 1 \
+              https://github.com/atdr/latex-build.git "$REF" && break
+            if [ "$wait" = 0 ]; then
+              echo "::error::Could not fetch the build scripts"
+              exit 1
+            fi
+            echo "::warning::Could not fetch the build scripts; trying" \
+              "again in $wait s"
+            sleep "$wait"
+          done
           git -C "$dir" checkout -q FETCH_HEAD
           echo "LATEX_BUILD=$dir" >> "$GITHUB_ENV"
       - name: Check package list
