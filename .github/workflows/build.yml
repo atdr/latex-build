@@ -41,6 +41,14 @@ on:
         description: Commit a regenerated package list to the branch
         type: boolean
         default: true
+      open_pull_request:
+        description: >-
+          Open a pull request for a regenerated package list where the branch
+          refuses direct pushes. The calling job must grant pull-requests:
+          write, and the repository must allow GitHub Actions to create pull
+          requests
+        type: boolean
+        default: false
       publish_release:
         description: >-
           Publish the PDF as a release on the default branch; otherwise (and
@@ -187,11 +195,10 @@ env:
   SYSTEM_FONTS: ${{ inputs.system_fonts }}
   SHELL_ESCAPE: ${{ inputs.shell_escape }}
 
-# Read-only unless a job asks for more: build_latex and update_packages widen
-# it to publish and commit, and format, which only reads, keeps it. Callers
-# grant contents: write, and without this the format job would hold it too.
-permissions:
-  contents: read
+# No permissions here, and each job declares its own, except open_pull_request.
+# A job that declares none, in a workflow that declares none, has what the
+# caller grants. That job needs this: GitHub refuses to start a caller that
+# does not grant what a job declares, even one that is skipped.
 
 jobs:
   build_latex:
@@ -575,12 +582,39 @@ jobs:
           && steps.quality.outputs.warnings != '' }}
         run: exit 1
 
+  # Runs nothing of the document's, since it has all that the caller grants
+  open_pull_request:
+    needs: update_packages
+    if: >-
+      ${{ inputs.open_pull_request
+      && needs.update_packages.outputs.package_list_branch }}
+
+    runs-on: ubuntu-latest
+    # Seconds in practice: a few API calls.
+    timeout-minutes: 5
+
+    # Do not declare permissions here: see the comment above jobs
+    steps:
+      - name: Fetch build scripts
+        env:
+          REF: ${{ inputs.build_ref || job.workflow_sha }}
+        run: *fetch
+      - name: Open pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LIST_BRANCH: ${{ needs.update_packages.outputs.package_list_branch }}
+        run: '"$LATEX_BUILD/scripts/open-pull-request.sh"'
+
   format:
     if: ${{ inputs.format_check }}
 
     runs-on: ubuntu-latest
     # Seconds in practice: one tex-fmt download and a check.
     timeout-minutes: 10
+
+    # Only reads, whatever the caller grants
+    permissions:
+      contents: read
 
     steps:
       - name: Set up Git repository
