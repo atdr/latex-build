@@ -695,8 +695,8 @@ jobs:
       - name: Test commit-package-list.sh
         run: tests/commit-package-list/test.sh
 
-  # publish-release.sh against a stub gh, since publish_release is off in every
-  # job above
+  # publish-release.sh and prune-releases.sh against a stub gh, since
+  # publish_release is off in every job above
   publish_release_stub:
     timeout-minutes: 5
     runs-on: ubuntu-latest
@@ -707,6 +707,8 @@ jobs:
           persist-credentials: false
       - name: Run publish-release.sh against a stub gh
         run: tests/publish-release/test.sh
+      - name: Run prune-releases.sh against a stub gh
+        run: tests/prune-releases/test.sh
 
   # The matrix builds only documents under tests/. This runs list-packages.sh
   # in the full TeX Live image on a root file at the repository root, which
