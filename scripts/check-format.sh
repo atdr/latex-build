@@ -22,7 +22,10 @@ if ! command -v tex-fmt > /dev/null; then
   mkdir -p "$bin"
   url="https://github.com/WGUNDERWOOD/tex-fmt/releases/download"
   tarball="$bin/tex-fmt.tar.gz"
-  curl -sSfL -o "$tarball" "$url/v$version/tex-fmt-x86_64-linux.tar.gz" || {
+  # Few retries, as GitHub can take two minutes to answer with a 504 and the
+  # format job stops after ten
+  curl -sSfL --retry 2 --retry-delay 10 --retry-all-errors -o "$tarball" \
+    "$url/v$version/tex-fmt-x86_64-linux.tar.gz" || {
     echo "::error::Could not download tex-fmt $version"
     exit 1
   }
