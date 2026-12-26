@@ -1,5 +1,23 @@
 # Changelog
 
+## [1.5.0](https://github.com/atdr/latex-build/compare/v1.4.0...v1.5.0) (2026-12-26)
+
+
+### Features
+
+* add prerelease_on_errors input, so Latest stays on the last clean build ([#92](https://github.com/atdr/latex-build/issues/92)) ([4154f20](https://github.com/atdr/latex-build/commit/4154f20bd19a4a594f25b250ba6bafef6fa097c0))
+* add shell_escape input, for minted, svg and gnuplottex ([#93](https://github.com/atdr/latex-build/issues/93)) ([5fa1f21](https://github.com/atdr/latex-build/commit/5fa1f21daba7b39516fe85d2cd218600ad776d5f))
+* add system_fonts input, cache core fonts and use system fonts in list updates ([#87](https://github.com/atdr/latex-build/issues/87)) ([ac909eb](https://github.com/atdr/latex-build/commit/ac909eb2b31fcc9f562aa5a57c74ef4caeb798d9))
+* build glossaries and nomenclature with Overleaf's latexmk rules ([#88](https://github.com/atdr/latex-build/issues/88)) ([5493c03](https://github.com/atdr/latex-build/commit/5493c037a0fa81edc7ee44da2aeab91b1960130e))
+* reuse one branch for package list updates on protected branches ([#90](https://github.com/atdr/latex-build/issues/90)) ([466347b](https://github.com/atdr/latex-build/commit/466347bc5f6e4295f2f8004d321b7da62a927cd5))
+
+
+### Bug Fixes
+
+* bump actions/download-artifact from 8.0.1 to 8.0.2 ([#96](https://github.com/atdr/latex-build/issues/96)) ([c4d2b07](https://github.com/atdr/latex-build/commit/c4d2b079ba5edd7806f0c6864464a2bc209a2443))
+* bump googleapis/release-please-action from 5.0.2 to 5.0.4 ([#95](https://github.com/atdr/latex-build/issues/95)) ([7a525e5](https://github.com/atdr/latex-build/commit/7a525e5c907e14d2be11406e451e6ca78265a564))
+* retry the full TeX Live image download when Docker Hub fails ([#97](https://github.com/atdr/latex-build/issues/97)) ([a4931ea](https://github.com/atdr/latex-build/commit/a4931ea9aac8543169ecebc60c9b5ec7acd2c367))
+
 ## [1.4.0](https://github.com/atdr/latex-build/compare/v1.3.3...v1.4.0) (2026-12-20)
 
 
