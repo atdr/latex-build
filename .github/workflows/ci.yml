@@ -341,6 +341,11 @@ jobs:
         with:
           persist-credentials: false
       - name: Install TeX Live
+        # Seconds from the cache, about a minute at most without it. The
+        # action picks a mirror at random, and waits 14 minutes on one that
+        # does not answer, so that the job's limit cancels the compile. A
+        # rerun picks again.
+        timeout-minutes: 5
         uses: zauguin/install-texlive@fa045554710d6b4e26d4fe1bb398e2f8cf21ce95 # v4.5.1
         with:
           package_file: tests/missing-figure/latest-packages.txt
@@ -391,6 +396,8 @@ jobs:
         with:
           persist-credentials: false
       - name: Install TeX Live
+        # As in missing_figure
+        timeout-minutes: 5
         uses: zauguin/install-texlive@fa045554710d6b4e26d4fe1bb398e2f8cf21ce95 # v4.5.1
         with:
           package_file: tests/${{ matrix.document.name }}/latest-packages.txt
