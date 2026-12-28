@@ -1,5 +1,6 @@
 # latexmk rules for glossaries (glossaries, glossaries-extra) and
-# nomenclature (nomencl), which Overleaf's own latexmk configuration has too.
+# nomenclature (nomencl), which Overleaf's own latexmk configuration has too,
+# and the directory for the output, which Overleaf sets as well.
 # compile.sh and list-packages.sh pass this file to latexmk with -r.
 #
 # latexmk reads a -r file after the document's own latexmkrc or .latexmkrc,
@@ -7,6 +8,16 @@
 # file. A document with a rule for either glossary file (.glo or .acn) gets
 # neither, as its own may already make both.
 use warnings;
+
+# The workflow reads the PDF, the log and other output from the directory
+# latexmk runs in, so a directory the document's own file sets for them is not
+# used. Overleaf overrides both too, with -outdir and -auxdir. Set together:
+# TeX Live's engines have no option for $aux_dir alone, which TeX Live 2016's
+# latexmk would pass them. Not emptied, so that "$out_dir/file" in the
+# document's own code still names a file here.
+if (grep { defined && $_ ne '' } $out_dir, $aux_dir) {
+    $out_dir = $aux_dir = '.';
+}
 
 unless (grep { /^(glo gls|acn acr) / } @cus_dep_list) {
     add_cus_dep('glo', 'gls', 0, 'latex_build_glossaries');

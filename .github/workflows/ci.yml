@@ -162,6 +162,77 @@ jobs:
           fi
           exit "$status"
 
+  # A document whose own .latexmkrc sets $out_dir and $aux_dir: the output
+  # must be at the root all the same, and the package list the same as
+  # without them. One that names its PDF otherwise, with $jobname, must fail
+  # and say so. At the repository root, as for own_latexmkrc.
+  output_directory:
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [TL2016-historic, latest]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      IMAGE: texlive/texlive:${{ matrix.image }}
+    steps:
+      - name: Set up Git repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Pull full TeX Live image
+        run: scripts/pull-image.sh "$IMAGE"
+      - name: Check where the output goes
+        run: |
+          status=0
+          fail() {
+            echo "::error::$1"
+            status=1
+          }
+          # run SCRIPT [PACKAGE_LIST]
+          run() {
+            local code=0
+            docker run --rm -v "$PWD:/workdir" -w /workdir \
+              -e ROOT_FILE=main.tex -e ENGINE=-pdf -e PACKAGE_LIST="${2:-}" \
+              -e GITHUB_OUTPUT=/workdir/step-output \
+              "$IMAGE" "/workdir/scripts/$1" > build.log 2>&1 || code=$?
+            # The files are the container's root user's
+            sudo chown -R "$(id -u):$(id -g)" .
+            # Not shown as is: its ::error:: lines would annotate this run
+            sed 's/^::/  /' build.log
+            return "$code"
+          }
+          cp tests/output-directory/main.tex .
+          run list-packages.sh expected.txt \
+            || fail "list-packages.sh failed without a .latexmkrc"
+          rm main.*
+          cp tests/output-directory/{main.tex,.latexmkrc} .
+          run list-packages.sh packages.txt || fail "list-packages.sh failed"
+          diff expected.txt packages.txt \
+            || fail "the output directories change the package list"
+          rm -f main.*
+          cp tests/output-directory/main.tex .
+          run compile.sh || fail "compile.sh failed"
+          for file in main.pdf main.log; do
+            [ -f "$file" ] || fail "$file is not at the root"
+          done
+          [ ! -e build ] || fail "there is output in build"
+
+          rm -f main.pdf step-output
+          echo "\$jobname = 'thesis';" > .latexmkrc
+          for script in compile.sh list-packages.sh; do
+            if run "$script" jobname.txt; then
+              fail "$script passed without main.pdf"
+            fi
+            grep -q '^::error .*latexmk wrote no main.pdf' build.log \
+              || fail "$script does not say that main.pdf is missing"
+          done
+          [ ! -e jobname.txt ] || fail "list-packages.sh wrote a list"
+          if grep -qs missing_packages step-output; then
+            fail "the missing PDF was taken for a missing package"
+          fi
+          exit "$status"
+
   # A font that nothing has must not fill the package list with packages the
   # document does not use. The build matrix installs the same list.
   missing_font:
@@ -851,6 +922,7 @@ jobs:
       - missing_font
       - missing_packages
       - no-system-fonts
+      - output_directory
       - own_latexmkrc
       - publish_release_stub
       - root_at_repo_root

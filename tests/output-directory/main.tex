@@ -1,0 +1,13 @@
+% A .latexmkrc that sets output directories, which the workflow must not
+% follow. The glossary is there because list-packages.sh finds its programs
+% by the .aux file. ci.yml copies both files to the repository root, where
+% latexmk looks for a .latexmkrc.
+\documentclass{article}
+\usepackage{glossaries}
+\makeglossaries
+\newglossaryentry{apple}{name={apple},description={GLOSSARYENTRY}}
+\begin{document}
+Some text about an \gls{apple}.
+
+\printglossaries
+\end{document}

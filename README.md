@@ -115,6 +115,10 @@ A `.latexmkrc` or `latexmkrc` at the root of the repository still applies, and i
 
 Glossaries that use `xindy` need TeX Live 2021 or later. The `xindy` of earlier releases needs a system library that the runner no longer has, so the PDF is published without the glossary and with a warning.
 
+## Output directory
+
+The workflow needs the PDF and the log at the root of the repository, named after `root_file`. So `$out_dir` and `$aux_dir` in a `.latexmkrc` have no effect, as on Overleaf. A document that names such a directory in its own source, for example as `minted`'s `outputdir`, has to do without it. Other settings that move or rename the PDF, such as `$jobname` or `$do_cd`, fail the build with an error that says so.
+
 ## Shell escape
 
 Some packages run other programs while the document compiles: `minted` runs Pygments, `svg` runs Inkscape and `gnuplottex` runs Gnuplot. Overleaf allows this. Here it is off unless you set `shell_escape: true`, together with the programs the document needs:
