@@ -145,6 +145,13 @@ hand_over() {
   exit 1
 }
 
+# A PDF from the checkout must not pass for this build's own: below, one that
+# exists after an error is published. If it is a symlink, only the link goes,
+# where TeX would write over the file it names. latexmk's record of an earlier
+# build goes too: recent versions do not run TeX again where that build had
+# errors and nothing has changed since, even though the PDF is gone.
+rm -f -- "$pdf" "${pdf%.pdf}.fdb_latexmk"
+
 # -f carries on past errors, as Overleaf does; without it latexmk stops at
 # the first error, and a XeLaTeX build never reaches xdvipdfmx to write the
 # PDF. latexmk still exits non-zero when anything went wrong.

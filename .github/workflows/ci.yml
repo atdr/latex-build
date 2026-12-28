@@ -362,6 +362,65 @@ jobs:
             exit 1
           fi
 
+  # A PDF in the checkout, as in a repository that has its document's PDF
+  # committed, must not pass for the output of a build that writes none. In
+  # the full images, for list-packages.sh. The name with a space is one that
+  # latexmk -C does not clean up on TeX Live 2016.
+  committed_pdf:
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [TL2016-historic, latest]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      IMAGE: texlive/texlive:${{ matrix.image }}
+    steps:
+      - name: Set up Git repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Pull full TeX Live image
+        run: scripts/pull-image.sh "$IMAGE"
+      - name: Check what becomes of a PDF in the checkout
+        run: |
+          status=0
+          fail() {
+            echo "::error::$1"
+            status=1
+          }
+          run() {
+            local code=0
+            docker run --rm -v "$PWD:/workdir" -w /workdir \
+              -e ROOT_FILE="$2" -e ENGINE=-pdf -e PACKAGE_LIST=packages.txt \
+              "$IMAGE" "/workdir/scripts/$1" > build.log 2>&1 || code=$?
+            # Not shown as is: its ::error:: lines would annotate this run
+            sed 's/^::/  /' build.log
+            return "$code"
+          }
+          cp tests/no-pdf/main.tex "no pdf.tex"
+          for script in compile.sh list-packages.sh; do
+            echo "an old PDF" > "no pdf.pdf"
+            if run "$script" "no pdf.tex"; then
+              fail "$script passed a build that wrote no PDF"
+            fi
+            [ ! -e "no pdf.pdf" ] || fail "$script left the old PDF"
+          done
+          [ ! -e packages.txt ] || fail "list-packages.sh wrote a list"
+          # An error that does not stop the PDF still publishes the new one.
+          # The second build finds the first one's other files, as in a
+          # repository that has those committed too; pdfLaTeX, as latexmk
+          # makes the PDF again in any case for XeLaTeX.
+          for build in first second; do
+            rm -f main.pdf
+            echo "an old PDF" > main.pdf
+            run compile.sh tests/latex-error/main.tex \
+              || fail "compile.sh failed the $build build that writes a PDF"
+            [ "$(head -c 4 main.pdf)" = %PDF ] \
+              || fail "main.pdf is not from the $build build"
+          done
+          exit "$status"
+
   # As missing_figure, with a package list that lacks one package the document
   # needs: a font loaded by name, a BibTeX style, or a program that latexmk or
   # one of its rules runs, or one that builds a font, as in a list generated
@@ -840,6 +899,7 @@ jobs:
       - check_list_checks
       - check_package_list
       - commit_package_list
+      - committed_pdf
       - core_fonts_cache
       - list-headerless
       - list-matching

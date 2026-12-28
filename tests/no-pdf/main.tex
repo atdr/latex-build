@@ -1,0 +1,7 @@
+% A fatal error, with no PDF written: TeX stops at a file that does not exist.
+% ci.yml checks that a PDF already in the checkout is not taken for its output.
+\documentclass{article}
+\begin{document}
+Text before the error.
+\input{no-such-chapter}
+\end{document}
