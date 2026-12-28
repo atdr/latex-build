@@ -54,11 +54,14 @@ missing_fonts() {
 # Programs latexmk could not run: the shell's "biber: not found" (dash) or
 # "biber: command not found" (bash), or Perl's "Can't exec "biber"". For one
 # the document runs through shell escape, the shell's message can follow what
-# TeX has already written on that line.
+# TeX has already written on that line. The scripts that build a font from its
+# Metafont source name themselves instead of the shell, and only the programs
+# that list-packages.sh records for them count: they also try others.
 missing_programs() {
   sed -nE \
     -e 's/^([a-z]*sh: (line )?[0-9]+: )?([^ :]+): (command )?not found$/\3/p' \
     -e 's/.*[^a-z][a-z]*sh: (line )?[0-9]+: ([^ :]+): (command )?not found$/\2/p' \
+    -e 's/.*mktex(pk|tfm): .*[0-9]+: (mf|gftopk): .*not found$/\2/p' \
     -e "s/^Can't exec \"([^\"]+)\".*/\\1/p" \
     "$out" 2>/dev/null | sort -u
 }

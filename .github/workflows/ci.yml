@@ -364,10 +364,10 @@ jobs:
 
   # As missing_figure, with a package list that lacks one package the document
   # needs: a font loaded by name, a BibTeX style, or a program that latexmk or
-  # one of its rules runs, as in a list generated before list-packages.sh
-  # recorded those. Each still produces a PDF, and must flag a missing package
-  # rather than publish it; the build matrix checks that the regenerated list
-  # then compiles cleanly.
+  # one of its rules runs, or one that builds a font, as in a list generated
+  # before list-packages.sh recorded those. Each but the last still produces
+  # a PDF, and must flag a missing package rather than publish it; the build
+  # matrix checks that the regenerated list then compiles cleanly.
   missing_packages:
     strategy:
       fail-fast: false
@@ -381,6 +381,8 @@ jobs:
           - {name: nomenclature, engine: -pdf}
           # Compiles without an error, so only the shell's message shows it
           - {name: missing-program, engine: -pdf, shell_escape: true}
+          # pdfTeX stops at a font it cannot build, and writes no PDF
+          - {name: metafont-font, engine: -pdf, no_pdf: true}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -406,9 +408,14 @@ jobs:
       - name: Check that a missing package was flagged
         env:
           MISSING_PACKAGES: ${{ steps.compile.outputs.missing_packages }}
+          NO_PDF: ${{ matrix.document.no_pdf }}
         run: |
-          if [ "$MISSING_PACKAGES" != true ] || [ ! -f main.pdf ]; then
-            echo "::error::expected a PDF and a missing package"
+          if [ "$MISSING_PACKAGES" != true ]; then
+            echo "::error::expected a missing package"
+            exit 1
+          fi
+          if [ "$NO_PDF" != true ] && [ ! -f main.pdf ]; then
+            echo "::error::expected a PDF"
             exit 1
           fi
 
