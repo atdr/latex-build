@@ -60,7 +60,7 @@ updates:
 
 [`atdr/latex-boilerplate`](https://github.com/atdr/latex-boilerplate) is a template repository with both files in place.
 
-Each build on the default branch is published as a release tagged `build-<short SHA>` with the PDF attached. Its notes name the branch, the commit and the TeX Live release that built it, as a year (`TeX Live 2026`) also when `texlive_version` is `latest`. On other branches the PDF is attached to the workflow run as the `pdf` artifact.
+Each build on the default branch is published as a release tagged `build-<short SHA>` with the PDF attached. Its title names the document, the commit and the commit's date, as in `main: Build e1ee835 (2026-12-27)`; a title you change by hand stays as you wrote it. Its notes name the branch, the commit and the TeX Live release that built it, as a year (`TeX Live 2026`) also when `texlive_version` is `latest`. On other branches the PDF is attached to the workflow run as the `pdf` artifact.
 
 ### The latest PDF
 
@@ -236,6 +236,6 @@ jobs:
       update_packages: ${{ inputs.update_packages || false }}
 ```
 
-Both PDFs are attached to the same `build-<short SHA>` release, each named after its root file, so give the root files different names. The release notes are those of whichever document published last. When both lists change in one run, each job commits its own; where the branch refuses direct pushes, each goes to a branch of its own.
+Both PDFs are attached to the same `build-<short SHA>` release, each named after its root file, so give the root files different names. The release's title names every PDF in it, as in `paper, slides: Build e1ee835 (2026-12-27)`; from five on, it names the first three and counts the rest (`cover, cv, letter and 4 more`). The release notes are those of whichever document published last. When both lists change in one run, each job commits its own; where the branch refuses direct pushes, each goes to a branch of its own.
 
 See [AGENTS.md](AGENTS.md) for the build flow and how the package list is generated.
