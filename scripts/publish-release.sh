@@ -2,16 +2,20 @@
 # Attaches the compiled PDF to a release tagged build-<short SHA>, creating
 # the release or, for a rebuild of the same commit, replacing its PDF and
 # notes. The notes name TEXLIVE, the release installed (e.g. "TeX Live
-# 2026"); WARNING, if set, is added to them. Sets the step outputs
-# release_tag and release_url.
+# 2026"); WARNING, if set, is added to them. The title starts with the names
+# of the PDFs in the release. Sets the step outputs release_tag and
+# release_url.
 #
 # With PRERELEASE_ON_ERRORS=true, a release holding a PDF that compiled with
 # errors (WARNING is set) is a prerelease, which GitHub never makes "Latest".
 set -euo pipefail
 
-pdf="$(basename "$ROOT_FILE" .tex).pdf"
+document=$(basename "$ROOT_FILE" .tex)
+pdf="$document.pdf"
 short=${SHA::7}
 tag="build-$short"
+build="Build $short ($(git log -1 --format=%cs "$SHA"))"
+title="$document: $build"
 # Link the commit explicitly, so the notes show the short SHA wherever they
 # are read, not only where GitHub autolinks a full one
 commit="[$short]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/commit/$SHA)"
@@ -71,6 +75,48 @@ settle_flags() {
   done
 }
 
+# Prints the title the release should have, or nothing if it has it already
+# or someone chose their own. Reads the release's name and assets as JSON.
+#
+# The workflow's own titles are the one without names, from before titles had
+# them; the one this job creates a release with, as GitHub may have changed
+# characters in the attached name (a space becomes a dot); and those that
+# list attached PDFs as below. Anything else was edited by hand, even if it
+# only has words put in front.
+new_title() {
+  jq -r --arg build "$build" --arg created "$title" '
+    def sorted: sort_by(ascii_downcase, .);
+    # One still uploading is left to the job that uploads it
+    ([.assets[] | select(.state == "uploaded") | .name
+      | select(endswith(".pdf")) | rtrimstr(".pdf")] | sorted) as $names
+    | (if ($names | length) < 5 then $names | join(", ")
+      else "\($names[:3] | join(", ")) and \(($names | length) - 3) more"
+      end + ": " + $build) as $title
+    | def own:
+        . == $build or . == $created or (endswith(": " + $build)
+          and (rtrimstr(": " + $build) as $list
+            | ($list | sub(" and [0-9]+ more$"; "")) as $shown
+            | ($shown | split(", ")) as $shown_names
+            | $shown_names == ($shown_names | sorted)
+              and $shown_names - $names == []
+              and if $shown == $list then ($shown_names | length) < 5
+                else ($shown_names | length) == 3 end));
+    .name | select($names != [] and . != $title and own) | $title'
+}
+
+# Names every PDF in the release in its title. Other documents' jobs may add
+# theirs at the same time, so it looks again after each change: whichever job
+# is last leaves it right. The limit only stops an endless loop.
+settle_title() {
+  local release wanted
+  for _ in {1..10}; do
+    release=$(gh release view "$tag" --json name,assets) || return
+    wanted=$(new_title <<< "$release") || return
+    [ -n "$wanted" ] || return 0
+    gh release edit "$tag" --title "$wanted" || return
+  done
+}
+
 update() {
   # Before the upload, so the latest release never holds a PDF with errors
   [ "${#flags[@]}" -eq 0 ] \
@@ -84,7 +130,7 @@ if gh release view "$tag" > /dev/null 2>&1; then
   update
 elif ! gh release create "$tag" "$asset" \
   --target "$SHA" \
-  --title "Build $short ($(git log -1 --format=%cs "$SHA"))" \
+  --title "$title" \
   --notes "$notes" ${flags[@]+"${flags[@]}"}; then
   # Two runs on one commit (a push and a manual run, which callers queue
   # apart) can both find no release; the second create then fails. Update
@@ -92,6 +138,10 @@ elif ! gh release create "$tag" "$asset" \
   gh release view "$tag" > /dev/null 2>&1 || exit 1
   update
 fi
+# The PDF is published by now, so a wrong title is not worth failing for
+settle_title || echo "::warning title=Release title not updated::The PDF" \
+  "is published, but the title of $tag may not name every document in it;" \
+  "see the step's log."
 [ "${PRERELEASE_ON_ERRORS:-}" != true ] || settle_flags
 
 {
