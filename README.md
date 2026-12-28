@@ -88,6 +88,23 @@ To drop packages the document no longer uses, run the workflow manually (Actions
 
 Where the branch does not accept direct pushes (a ruleset or branch protection requiring pull requests, as `main` often does), the new list is pushed to a branch of its own instead, `chore/update-texlive-packages-<branch built>-<hash of the list's path>`, and the run's summary links to its pull request, or to the page that opens one. Later runs reuse that branch, replacing the workflow's own commit when the list changes. They never overwrite a commit someone else made there. A list replaced while its pull request is open does not start that pull request's checks, since GitHub starts no workflow for the workflow's own pushes: close and reopen the pull request to run them. Until the pull request is merged, every run regenerates the list again.
 
+To have that pull request opened for you, add a second job to the workflow that calls this one, where `build` is the name of the job that builds the document:
+
+```yaml
+  package-list-pull-request:
+    needs: build
+    # Also when the build failed after pushing the list
+    if: ${{ !cancelled() && needs.build.outputs.package_list_branch }}
+    uses: atdr/latex-build/.github/workflows/open-pull-request.yml@v1
+    permissions:
+      contents: read
+      pull-requests: write
+    with:
+      branch: ${{ needs.build.outputs.package_list_branch }}
+```
+
+Also turn on "Allow GitHub Actions to create and approve pull requests" in the repository's Settings → Actions → General. While it is off, the run only warns and links to the page that opens one. GitHub does not run the checks of a pull request opened this way by itself: approve them on the pull request if it asks, or close and reopen it. If you close one without merging it, no other is opened for the same commit.
+
 A run triggered by `pull_request` or `pull_request_target` never commits the list: the first builds a merge commit and the second the base branch, not the pull request's own branch. It still builds the PDF with the regenerated list and leaves a notice saying so, but each such run regenerates the list again. To keep it, let a run on the branch itself commit it: a push to the branch, or a manual run with `update_packages` on it.
 
 ## Glossaries and nomenclature
