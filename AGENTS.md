@@ -67,7 +67,7 @@ A called workflow cannot use `./` paths into its own repository: those resolve i
 Each run has two jobs in sequence:
 
 1. **`build_latex`** (about 10 s once the install is cached)
-   - If the package list is missing, `update_packages` is set, the run overrides the TeX Live version, or the list's header names another engine, it skips compiling and flags `update_packages` (`check-package-list.sh`).
+   - If the package list is missing, `update_packages` is set, the run overrides the TeX Live version, the list's header names another engine, or `shell_escape` is on and the header does not say so, it skips compiling and flags `update_packages` (`check-package-list.sh`).
    - Otherwise it installs the listed packages (`zauguin/install-texlive`, cached per list and release). That step is `continue-on-error`: if it fails, or the release it installed is not the one the list's header names, it flags `update_packages` without compiling (`check-package-list.sh installed`). A list with no header matches any engine and release.
    - Otherwise it sets up fonts and compiles:
      - success: publishes the PDF;
