@@ -1,0 +1,10 @@
+% XeLaTeX with a font that nothing has. XeTeX then opens every font that
+% fontconfig knows, and looks up a metrics file for each Type 1 one: with
+% TeX Live's own registered, the package list would fill with packages that
+% the document does not use.
+\documentclass{article}
+\usepackage{fontspec}
+\setmainfont{No Such Font}
+\begin{document}
+Text in the fallback font.
+\end{document}

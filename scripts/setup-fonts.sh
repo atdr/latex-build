@@ -11,7 +11,10 @@
 # Only the OpenType and TrueType trees: many fonts (FontAwesome, Lato,
 # Source Code Pro) also ship as Type 1, and with the type1 tree registered
 # XeTeX may pick the .pfb by name, which xdvipdfmx cannot embed
-# ("pdf_ref_obj(): passed invalid object").
+# ("pdf_ref_obj(): passed invalid object"). The full TeX Live image registers
+# that tree itself, in a file of the same name, which this one replaces. When
+# XeTeX cannot find a name it opens every font fontconfig knows, and looks up
+# the .afm of each Type 1 one, so list-packages.sh would record them all.
 set -euo pipefail
 
 sudo=""
@@ -19,7 +22,7 @@ sudo=""
 
 root=$(kpsewhich -var-value TEXMFROOT)
 $sudo mkdir -p /etc/fonts/conf.d
-$sudo tee /etc/fonts/conf.d/09-texlive.conf > /dev/null <<EOF
+$sudo tee /etc/fonts/conf.d/09-texlive-fonts.conf > /dev/null <<EOF
 <?xml version="1.0"?>
 <!DOCTYPE fontconfig SYSTEM "fonts.dtd">
 <fontconfig>
