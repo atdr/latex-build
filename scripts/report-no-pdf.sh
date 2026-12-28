@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Explains, as an error on the run and in the job summary, that latexmk did
-# not write ROOT_FILE's PDF where the workflow looks for it. compile.sh and
-# list-packages.sh run it when the build gives no other reason.
+# Explains, as an error on the run, that latexmk did not write ROOT_FILE's PDF
+# where the workflow looks for it. compile.sh and list-packages.sh run it when
+# the build gives no other reason. Also in the job summary, except from
+# list-packages.sh: its container does not have that file.
 set -euo pipefail
 
 pdf="$(basename "$ROOT_FILE" .tex).pdf"
