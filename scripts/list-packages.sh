@@ -60,7 +60,7 @@ paths > "$scratch/before"
 VARTEXFONTS="$scratch/fonts" \
   latexmk "$ENGINE" -r "$latexmkrc" -f -interaction=nonstopmode \
   ${options[@]+"${options[@]}"} "$ROOT_FILE" > /dev/null 2>&1
-latexmk -C "$ROOT_FILE" > /dev/null 2>&1
+latexmk -r "$latexmkrc" -C "$ROOT_FILE" > /dev/null 2>&1
 paths | LC_ALL=C comm -z -13 "$scratch/before" - | LC_ALL=C sort -rz \
   | xargs -0r rm -df --
 
@@ -95,7 +95,13 @@ cat "$scratch/latexmk.out"
 grep -v '^kdebug:' "$scratch/kpathsea.log" >&2 || true
 # Errors that still left a PDF are tolerated, as in compile.sh; the list is
 # still complete, since everything the build read is recorded
-if [ $status -ne 0 ] && [ ! -f "$pdf" ]; then
+if [ ! -f "$pdf" ]; then
+  # As in compile.sh, the output may be somewhere else. The list would then
+  # lack packages, since the .fls and .aux files are read from here.
+  if [ $status -eq 0 ] || [ ! -f "${pdf%.pdf}.log" ]; then
+    "$(dirname "$0")/report-no-pdf.sh"
+  fi
+  [ $status -ne 0 ] || status=1
   exit $status
 fi
 

@@ -6,6 +6,7 @@
 # a PDF produced despite errors (a BibTeX or xdvipdfmx warning, a LaTeX
 # error that does not stop the PDF from being written) as success, setting
 # the step output compiled_with_errors=true instead of failing the job.
+# A build that succeeds without writing the PDF where it is expected fails.
 set -uo pipefail
 
 # latexmk writes its outputs to the working directory, even for a root file
@@ -108,6 +109,14 @@ program_provider() {
 
 regenerated() { [ "${PACKAGE_LIST_REGENERATED:-}" = true ]; }
 
+# latexmk can succeed and still write no PDF here, where it is published from,
+# such as when the document's .latexmkrc gives it another name
+expect_pdf() {
+  [ ! -f "$pdf" ] || return 0
+  "$(dirname "$0")/report-no-pdf.sh"
+  exit 1
+}
+
 # Reports what is missing (in Markdown, for the summary) and the TeX Live
 # package that provides it, if any. Outside update_packages, one that a
 # package provides fails the step, and the workflow regenerates the package
@@ -155,13 +164,17 @@ rm -f -- "$pdf" "${pdf%.pdf}.fdb_latexmk"
 # -f carries on past errors, as Overleaf does; without it latexmk stops at
 # the first error, and a XeLaTeX build never reaches xdvipdfmx to write the
 # PDF. latexmk still exits non-zero when anything went wrong.
-# latexmkrc adds Overleaf's rules for glossaries and nomenclature.
+# latexmkrc adds Overleaf's rules for glossaries and nomenclature, and keeps
+# the output in the working directory.
 options=()
 [ "${SHELL_ESCAPE:-}" != true ] || options=(-shell-escape)
 if latexmk "$ENGINE" -r "$(dirname "$0")/latexmkrc" -f -file-line-error \
   -interaction=nonstopmode ${options[@]+"${options[@]}"} "$ROOT_FILE" 2>&1 \
   | tee "$out"; then
-  [ "${SHELL_ESCAPE:-}" = true ] || exit 0
+  if [ "${SHELL_ESCAPE:-}" != true ]; then
+    expect_pdf
+    exit 0
+  fi
   # TeX does not notice when a program the document runs is missing, and the
   # shell may leave an empty file in place of its output. A document can also
   # try programs it does not need, so one that no package has only warns.
@@ -175,6 +188,7 @@ if latexmk "$ENGINE" -r "$(dirname "$0")/latexmkrc" -f -file-line-error \
     fi
   done
   hand_over
+  expect_pdf
   exit 0
 fi
 
@@ -215,4 +229,7 @@ if [ -f "$pdf" ]; then
   exit 0
 fi
 
+# TeX always starts a log, so without one the output is somewhere else, and
+# the errors in it were not seen above
+[ -f "$log" ] || expect_pdf
 exit 1
