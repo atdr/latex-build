@@ -11,9 +11,11 @@ set -euo pipefail
 # report WARNING_TITLE MESSAGE [URL]: on the run and in its summary; a notice
 # when the title is empty
 report() {
-  local level="warning title=$1"
+  local level="warning title=$1" text="$2${3:+ $3}"
   [ -n "$1" ] || level="notice title=Package list pull request"
-  echo "::$level::$2${3:+ $3}"
+  # GitHub decodes %25, %0D and %0A in an annotation, so a % in a branch name
+  # or an encoded link has to be escaped
+  echo "::$level::${text//%/%25}"
   {
     echo "### Package list pull request"
     echo
