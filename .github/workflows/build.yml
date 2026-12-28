@@ -3,9 +3,9 @@ name: build
 # Reusable workflow: compiles the calling repository's LaTeX document and
 # publishes the PDF. Builds with only the packages in the package list; if
 # that file is missing, was generated for another TeX Live release or
-# engine, cannot be installed, the build is missing a TeX Live package, or
-# the caller asks for it, regenerates the list from a full TeX Live install,
-# builds again with the new list and commits it.
+# engine or without shell_escape, cannot be installed, the build is missing
+# a TeX Live package, or the caller asks for it, regenerates the list from a
+# full TeX Live install, builds again with the new list and commits it.
 on:
   workflow_call:
     inputs:
