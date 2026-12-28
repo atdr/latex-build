@@ -45,10 +45,14 @@ fi
 # every installed language's hyphenation patterns) is not recorded. Then
 # remove everything that made, since a document can run a program only while
 # the program's output is missing. In reverse order, a directory comes after
-# what is in it.
+# what is in it. The fonts Metafont builds go to a cache of their own, for the
+# traced compile to build them again: they are outside the checkout, and TeX
+# starts Metafont only for a font its cache lacks. Formats and other caches
+# are not kept there, and stay.
 paths() { find . -path ./.git -prune -o -print0 | LC_ALL=C sort -z; }
 paths > "$scratch/before"
-latexmk "$ENGINE" -r "$latexmkrc" -f -interaction=nonstopmode \
+VARTEXFONTS="$scratch/fonts" \
+  latexmk "$ENGINE" -r "$latexmkrc" -f -interaction=nonstopmode \
   ${options[@]+"${options[@]}"} "$ROOT_FILE" > /dev/null 2>&1
 latexmk -C "$ROOT_FILE" > /dev/null 2>&1
 paths | LC_ALL=C comm -z -13 "$scratch/before" - | LC_ALL=C sort -rz \
@@ -107,9 +111,18 @@ fls="$(basename "$ROOT_FILE" .tex).fls"
   cat "$scratch/latexmk.out" "$scratch/kpathsea.log" | sed -nE \
     "s/^(Latexmk: )?Run number [0-9]+ of rule '([^ ']+).*/bin\/$arch\/\2/p"
   echo "bin/$arch/latexmk"
+  # Programs that build a font, which the wrappers do not see: the mktexpk and
+  # mktextfm scripts look in their own directory before PATH
+  cat "$scratch/latexmk.out" "$scratch/kpathsea.log" | sed -nE \
+    "s/.*mktex(pk|tfm): Running ([^ ]+) .*/bin\/$arch\/\2/p"
   # Programs that ran, those started through shell escape included
   sed "s|^|bin/$arch/|" "$scratch/programs"
 } | sort -u > "$scratch/used.txt"
+
+# Those scripts then pack the bitmaps with gftopk, without a message
+if grep -qxE "bin/$arch/(mf|mf-nowin|hbf2gf)" "$scratch/used.txt"; then
+  echo "bin/$arch/gftopk" >> "$scratch/used.txt"
+fi
 
 # latexmk names a custom dependency's rule after its file extensions, not the
 # program it runs, so find those programs by what the document writes and

@@ -1,0 +1,9 @@
+% pdfLaTeX with a font that TeX Live ships only as Metafont source. TeX runs
+% mktexpk to build it, which runs Metafont (mf) and gftopk, and keeps the
+% result in a cache outside the checkout. The package list must have those
+% programs: without them pdfTeX stops with a fatal error and no PDF.
+\documentclass{article}
+\usepackage{bbm}
+\begin{document}
+The real numbers $\mathbbm{R}$, in blackboard bold.
+\end{document}

@@ -50,6 +50,8 @@ jobs:
           - {name: glossary, engine: -pdf, strict: true}
           - {name: nomenclature, engine: -pdf, strict: true}
           - {name: memoir-glossary, engine: -pdf, strict: true}
+          # A font Metafont builds: pdfTeX writes no PDF without it
+          - {name: metafont-font, engine: -pdf, strict: true}
         texlive_version: ["2016", latest]
         include:
           # Latest only: up to TeX Live 2020, xindy needs libncurses.so.5,
