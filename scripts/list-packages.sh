@@ -41,6 +41,12 @@ if [ "${SHELL_ESCAPE:-}" = true ]; then
   done
 fi
 
+# A PDF from the checkout must not pass for the traced compile's own, nor
+# latexmk's record of an earlier build stop it (see compile.sh). Removed this
+# early, they are not among the files kept below, so those that the untraced
+# compile writes are cleaned up; latexmk -C does not do that for every name.
+rm -f -- "$pdf" "${pdf%.pdf}.fdb_latexmk"
+
 # Compile once untraced, so that building any missing format (which reads
 # every installed language's hyphenation patterns) is not recorded. Then
 # remove everything that made, since a document can run a program only while

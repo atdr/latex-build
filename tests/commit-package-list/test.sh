@@ -230,6 +230,27 @@ expect_only_main
 expect_no_warning
 expect_no_output
 
+# A PDF committed beside the document, which the build has replaced, stays out
+# of the commit, whether or not the branch moved meanwhile
+for case in tracked-pdf tracked-pdf-moved; do
+  setup "$case"
+  echo "The committed PDF" > "$dir/seed/main.pdf"
+  git -C "$dir/seed" add main.pdf
+  git -C "$dir/seed" commit --quiet -m "Add the PDF"
+  git -C "$dir/seed" push --quiet origin main
+  git -C "$dir/work" pull --quiet
+  rm "$dir/work/main.pdf"
+  echo "The PDF this run built" > "$dir/work/main.pdf"
+  change_list
+  [ "$case" = tracked-pdf ] || push_other_change README.md "Edited meanwhile"
+  run_script
+  [ "$(git -C "$dir/remote.git" show main:main.pdf)" = "The committed PDF" ] \
+    || fail "the committed PDF changed"
+  [ "$case" != tracked-pdf ] || expect_list_commit main
+  expect_only_main
+  expect_no_output
+done
+
 # A tag with the branch's name never captures the push or the replay's
 # fetch: both name refs/heads in full. The branch moves meanwhile, so the
 # fetch is exercised too.
