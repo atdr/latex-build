@@ -37,6 +37,8 @@ jobs:
           - {name: eps-figure, engine: -xelatex, strict: true}
           - {name: missing-figure, engine: -pdf, strict: false}
           - {name: named-font, engine: -xelatex, strict: true}
+          # missing_font checks what its package list has
+          - {name: missing-font, engine: -xelatex, strict: false}
           - {name: bibtex-style, engine: -pdf, strict: true}
           - {name: biber, engine: -pdf, strict: true}
           - {name: lualatex-font, engine: -lualatex, strict: true}
@@ -157,6 +159,38 @@ jobs:
             status=1
           fi
           exit "$status"
+
+  # A font that nothing has must not fill the package list with packages the
+  # document does not use. The build matrix installs the same list.
+  missing_font:
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [TL2016-historic, latest]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Set up Git repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Generate the package list
+        env:
+          IMAGE: texlive/texlive:${{ matrix.image }}
+        run: |
+          scripts/pull-image.sh "$IMAGE"
+          docker run --rm -v "$PWD:/workdir" -w /workdir \
+            -e ROOT_FILE=tests/missing-font/main.tex -e ENGINE=-xelatex \
+            "$IMAGE" /workdir/scripts/list-packages.sh
+      - name: Check that the list is short
+        run: |
+          # 10 to 12 when this was written, and over 130 with the fault
+          packages=$(grep -vc '^#' texlive-packages.txt)
+          echo "$packages packages"
+          if [ "$packages" -gt 30 ]; then
+            echo "::error::the list has $packages packages, not about 12"
+            exit 1
+          fi
 
   # Lint and log warnings on a document known to have some. Two named calls
   # rather than a matrix, since a matrix job has one set of outputs and the
@@ -805,6 +839,7 @@ jobs:
       - list-uninstallable
       - format_fails
       - missing_figure
+      - missing_font
       - missing_packages
       - no-system-fonts
       - own_latexmkrc
