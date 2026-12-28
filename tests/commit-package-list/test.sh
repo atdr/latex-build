@@ -124,9 +124,10 @@ change_list() {
   cp "$dir/work/$list" "$dir/expected-list"
 }
 
-# Runs the script in the working copy as build.yml does; sets $status, and
-# leaves its output in $dir/out, the step summary in $dir/summary and the
-# step outputs in $dir/output
+# Runs the script in the working copy as build.yml does, for the branch
+# $build_branch (main unless set); sets $status, and leaves its output in
+# $dir/out, the step summary in $dir/summary and the step outputs in
+# $dir/output
 run_script() {
   mkdir -p "$dir/runner-temp"
   : > "$dir/summary"
@@ -135,7 +136,7 @@ run_script() {
   (
     cd "$dir/work"
     env PACKAGE_LIST="$list" GH_TOKEN="$token" \
-      GITHUB_REPOSITORY="$repository" GITHUB_REF_NAME=main \
+      GITHUB_REPOSITORY="$repository" GITHUB_REF_NAME="${build_branch:-main}" \
       PATH="$root/bin:$PATH" GH_ARGS="$dir/gh-args" \
       REMOTE="$dir/remote.git" \
       GITHUB_SERVER_URL=https://github.com \
@@ -302,6 +303,31 @@ for code in GH013 GH006; do
   expect_list_branch "$seed"
   expect_link "https://github.com/$repository/compare/main...$list_branch"
 done
+
+# Characters that mean something in a URL are encoded in the link, but not in
+# the names of the branches. GitHub decodes %25 in an annotation, so there each
+# % is escaped once more; the name's own %23 shows whether that is missing.
+setup refused-encoded-link
+build_branch="fix/50%23#1"
+git -C "$dir/remote.git" branch "$build_branch" main
+refuse_pushes GH013 "refs/heads/$build_branch"
+new_run --branch "$build_branch"
+change_list
+run_script
+odd_branch="chore/update-texlive-packages-$build_branch-$hash"
+[ "$(remote_rev "$build_branch")" = "$seed" ] || fail "$build_branch moved"
+expect_list_commit "refs/heads/$odd_branch"
+[ "$(cat "$dir/output")" = "package_list_branch=$odd_branch" ] \
+  || fail "the step outputs do not name $odd_branch"
+link="https://github.com/$repository/compare/fix/50%2523%231...chore"
+link+="/update-texlive-packages-fix/50%2523%231-$hash?expand=1"
+grep -qF "\`$odd_branch\`. [Pull request]($link)" "$dir/summary" \
+  || fail "the step summary does not link to $link"
+text="$build_branch does not accept direct pushes. The new package list was"
+text+=" pushed to \`$odd_branch\`. Pull request: $link"
+grep -qxF "::warning title=Package list on another branch::${text//%/%25}" \
+  "$dir/out" || fail "the annotation is not: $text"
+unset build_branch
 
 # A second run with the same list leaves the branch as it is, and links to
 # its open pull request. The checkout is shallow, as actions/checkout's is.

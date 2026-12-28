@@ -51,7 +51,8 @@ export LIST_BRANCH=chore/list
 failures=0
 # expect NAME CREATED LEVEL TEXT: the script passes, asks for CREATED new pull
 # requests, and prints one LEVEL (notice or warning) with TEXT, which is in
-# the summary too
+# the summary too. GitHub decodes %25 in an annotation, so there each % of
+# TEXT must be escaped.
 expect() {
   local name=$1 created=$2 level=$3 text=$4
   : > "$CREATED"
@@ -59,7 +60,7 @@ expect() {
   if ! "$repo_root/scripts/open-pull-request.sh" > "$work/out" 2>&1 \
     || [ "$(grep -c '^api' "$CREATED")" != "$created" ] \
     || [ "$(grep -c '^::' "$work/out")" != 1 ] \
-    || ! grep -qF "$text" <(grep "^::$level" "$work/out") \
+    || ! grep -qF "${text//%/%25}" <(grep "^::$level" "$work/out") \
     || ! grep -qF "$text" "$GITHUB_STEP_SUMMARY"; then
     echo "FAIL: $name"
     cat "$work/out" "$CREATED"
@@ -86,6 +87,15 @@ CREATE_FAILS="$setting (HTTP 403)" expect "setting off" 1 warning "$setting"
 GITHUB_REF_NAME="topic#1" LIST_BRANCH="chore/50%23" LIST_REF="chore/50%2523" \
   CREATE_FAILS="$setting (HTTP 403)" expect "encoded in URLs" 1 warning \
   "https://github.com/owner/repo/compare/topic%231...chore/50%2523?expand=1"
+link=https://github.com/owner/repo/compare/fix/50%2523%231
+link+="...chore/list-fix/50%2523%231?expand=1"
+GITHUB_REF_NAME="fix/50%23#1" LIST_BRANCH="chore/list-fix/50%23#1" \
+  LIST_REF="chore/list-fix/50%2523%231" CREATE_FAILS="$setting (HTTP 403)" \
+  expect "encoded in URLs, both branches" 1 warning \
+  "Open it by hand: $link"
+LIST_BRANCH="chore/50%23" LIST_REF="chore/50%2523" \
+  expect "name as it is in messages" 1 notice \
+  "Opened a pull request for \`chore/50%23\`."
 THEN=$(pull open new 5 | jq -s .) \
   CREATE_FAILS="A pull request already exists (HTTP 422)" \
   expect "another run was first" 1 notice https://pr/5

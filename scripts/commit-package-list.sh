@@ -14,7 +14,10 @@
 #     and its name is the step output package_list_branch.
 set -euo pipefail
 
-warn() { echo "::warning title=Package list not committed::$1"; }
+# annotate TITLE MESSAGE: GitHub decodes %25, %0D and %0A in the message, so
+# a % in a branch name or an encoded link has to be escaped
+annotate() { echo "::warning title=$1::${2//%/%25}"; }
+warn() { annotate "Package list not committed" "$1"; }
 
 # git add refuses a path that .gitignore covers
 if ! git add "$PACKAGE_LIST"; then
@@ -44,16 +47,20 @@ refused_by_rule() {
   grep -E 'GH013|GH006' "$err" > /dev/null
 }
 
+# A branch name can hold characters that mean something in a URL, such as #
+encode() { jq -rn --arg ref "$1" '$ref | @uri | gsub("%2F"; "/")'; }
+
 # The open pull request from branch $1, or the page that opens one. The job's
 # token can read pull requests only in a public repository; in a private one
 # this is always the compare page, which links to an open one itself.
 pull_request_url() {
-  local url
+  local url compare
   url=$(gh api --method GET "repos/$GITHUB_REPOSITORY/pulls" \
     -f state=open -f base="$GITHUB_REF_NAME" \
     -f head="${GITHUB_REPOSITORY%%/*}:$1" \
     --jq '.[0].html_url // empty' 2> /dev/null) || url=
-  echo "${url:-$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/compare/${GITHUB_REF_NAME}...$1?expand=1}"
+  compare="$(encode "$GITHUB_REF_NAME")...$(encode "$1")"
+  echo "${url:-$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/compare/$compare?expand=1}"
 }
 
 # Points the run at the pull request for branch $1; $2 says what became of
@@ -61,7 +68,8 @@ pull_request_url() {
 report_branch() {
   local url
   url=$(pull_request_url "$1")
-  echo "::warning title=Package list on another branch::${GITHUB_REF_NAME} does not accept direct pushes. $2 Pull request: $url"
+  annotate "Package list on another branch" \
+    "${GITHUB_REF_NAME} does not accept direct pushes. $2 Pull request: $url"
   {
     echo "### Package list"
     echo
