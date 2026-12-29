@@ -38,6 +38,7 @@ touch doc.pdf
 #
 # Set in a scenario:
 #   CREATE_FAILS  `create` fails
+#   LATEST_FAILS  `edit --latest=true` fails
 #   TITLE_FAILS   `view` or `edit` of the title fails
 #   THEN          another job leaves this release after the first call that
 #                 matches THEN_ON (by default the query of settle_flags)
@@ -263,6 +264,7 @@ case "$1 $2" in
       esac
     done
     if [[ " $* " == *" --latest=true "* ]]; then
+      [ -z "${LATEST_FAILS:-}" ] || exit 1
       # GitHub refuses a prerelease
       [ "$(jq .isPrerelease "$state")" = false ] || exit 1
       set_latest "$3"
@@ -613,6 +615,37 @@ for lookup in latest releases commits; do
   grep -q '^::warning title=Latest release not checked::' "$work/out.log" \
     || fail "$lookup fails: no warning"
 done
+
+# expect_warning NAME COUNT: whether the run warned about "Latest"
+expect_warning() {
+  local got
+  got=$(grep -c '^::warning title=Latest release not checked::' \
+    "$work/out.log" || true)
+  [ "$got" = "$2" ] || fail "$1: $got warnings, expected $2"
+}
+# More commits than it looks through: the newest clean build is not known
+BRANCH="$SHA $(printf '%07d ' {1..1000})${older[*]}" run_case too-far 0
+expect_warning too-far 1
+# Every other build has errors and is from before the option, so GitHub makes
+# one of them the latest
+OTHERS=$(build 1111111 false doc "" \
+  | jq -c '.body = "Compiled.\n\n⚠️ Compiled with errors"') \
+  run_case only-old-errors 0
+expect_latest only-old-errors "$tag" build-1111111
+expect_warning only-old-errors 1
+# The clean build could not be made the latest, and GitHub chose a person's
+# release (its tag sorts last)
+OTHERS="$clean
+$(build "$next" false doc "" | jq -c '.tag_name = "v1.0"
+  | .author.login = "me"')" LATEST_FAILS=1 run_case handover-fails 0
+expect_latest handover-fails "$tag" v1.0
+expect_warning handover-fails 1
+# With no clean build to choose, that is right
+OTHERS=$(jq -nc --argjson r "$(build "$next" false doc "")" \
+  '$r | .tag_name = "v1.0" | .author.login = "me"') \
+  run_case only-person 0
+expect_latest only-person "$tag" v1.0
+expect_warning only-person 0
 unset WARNING
 
 # A new release of an older commit does not take "Latest" from a newer build.
@@ -644,6 +677,8 @@ $(build "$next" true doc "$errors")" LATEST=build-1111111 \
       BRANCH="$next $SHA" LOOKUP_FAILS=$lookup \
       run_case "late $option, $lookup fails" 0
     expect_changes "late $option, $lookup fails" "$create"
+    grep -q '^::warning title=Latest release not checked::' "$work/out.log" \
+      || fail "late $option, $lookup fails: no warning"
   done
 done
 export PRERELEASE_ON_ERRORS=true
@@ -716,6 +751,11 @@ WARNING="compiled with errors" OTHER=doc.tex OTHER_SHA=$next \
   OTHER_WARNING='' meanwhile "newer build" "$new_tag"
 WARNING="compiled with errors" OTHER=doc.tex OTHER_SHA=$next \
   meanwhile "newer build with errors" build-1111111
+# This job is late, and the newer build becomes a prerelease meanwhile
+RELEASE='' OTHERS="$clean
+$(build "$next" false doc "")" LATEST=$new_tag WARNING='' OTHER=doc.tex \
+  OTHER_SHA=$next OTHER_WARNING="compiled with errors" \
+  meanwhile "late, newer turns bad" "$tag"
 export BRANCH=${BRANCH#* }
 # prune-releases.sh, or a person, deletes the release that would be chosen
 WARNING="compiled with errors" OTHER_DELETES=build-1111111 \

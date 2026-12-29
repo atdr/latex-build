@@ -73,15 +73,26 @@ latest_build() {
   echo "$found"
 }
 
+warn_latest() {
+  echo "::warning title=Latest release not checked::The repository's latest" \
+    "release may not be the newest build without errors; see the step's log."
+}
+
 # Whether the latest release is a build of a commit that follows SHA. After a
 # failed lookup the answer is no, which leaves the choice to GitHub.
 is_superseded() {
   local latest status
-  latest=$(latest_build) || return
+  if ! latest=$(latest_build); then
+    warn_latest
+    return 1
+  fi
   [[ $latest == build-* ]] || return
-  status=$(gh api \
+  if ! status=$(gh api \
     "repos/$GITHUB_REPOSITORY/compare/$SHA...refs/tags/$latest" \
-    --jq .status) || return
+    --jq .status); then
+    warn_latest
+    return 1
+  fi
   [ "$status" = ahead ]
 }
 
@@ -109,7 +120,8 @@ newest_clean() {
           or (.body // \"\" | contains(\"⚠️\") | not)))
       | .tag_name") || return
   [ -n "$tags" ] || return 0
-  # The limit is for a branch that was rewritten and has none of them
+  # The limit is for a branch that was rewritten and has none of them. Beyond
+  # it the answer is not known, so that counts as a failed lookup.
   for page in {1..10}; do
     commits=$(gh api -X GET "repos/$GITHUB_REPOSITORY/commits" \
       -f "sha=refs/heads/$GITHUB_REF_NAME" -F per_page=100 \
@@ -122,20 +134,20 @@ newest_clean() {
     fi
     [ "$(wc -l <<< "$commits")" -eq 100 ] || return 0
   done
+  return 1
 }
 
-warn_latest() {
-  echo "::warning title=Latest release not checked::The repository's latest" \
-    "release may not be the newest build without errors; see the step's log."
-}
-
-# Whether this job took "Latest" from a release or gave it to one
+# Whether this job took "Latest" from a release or gave it to one, and whether
+# it did so without being able to choose the next one
 moved_latest=
+left_to_github=
 
 # Makes the release a prerelease. If it is the latest one, GitHub would choose
 # another, not always the newest, so the newest clean one is made the latest
-# first. A latest release that is not this one is left alone, also if someone
-# makes it the latest during the lookups.
+# first. A latest release that is not this one is left alone. If it becomes the
+# latest during the lookups, that holds only for one the workflow did not make:
+# a person's choice of a build looks the same as another job's, which may be
+# out of date, so settle_latest replaces it with the newest clean one.
 demote() {
   local latest wanted
   if ! latest=$(latest_build); then
@@ -143,9 +155,10 @@ demote() {
   elif [ "$latest" = "$tag" ]; then
     moved_latest=true
     # settle_latest tries again if this fails
-    if wanted=$(newest_clean "$tag") && [ -n "$wanted" ] \
-      && latest=$(latest_build) && [ "$latest" = "$tag" ]; then
-      gh release edit "$wanted" --latest=true || true
+    if ! wanted=$(newest_clean "$tag") || ! latest=$(latest_build); then
+      left_to_github=true
+    elif [ -n "$wanted" ] && [ "$latest" = "$tag" ]; then
+      gh release edit "$wanted" --latest=true || left_to_github=true
     fi
   fi
   gh release edit "$tag" --prerelease --latest=false
@@ -155,16 +168,22 @@ demote() {
 # at all. Another job may since have published a newer one, changed this
 # release's flag or pruned the one chosen, so it looks again after each
 # change: whichever job is last leaves it right. A release that someone else
-# made the latest meanwhile stays.
+# made the latest meanwhile stays, but it may be GitHub's choice if this job
+# could not make one. Fails if "Latest" may be wrong, also where it is a build
+# with errors from before the caller set prerelease_on_errors and no clean one
+# can replace it.
 settle_latest() {
   local latest wanted
   [ -n "$moved_latest" ] || return 0
   for _ in {1..5}; do
     wanted=$(newest_clean) || return
-    [ -n "$wanted" ] || return 0
     latest=$(latest_build) || return
-    [ "$latest" != - ] && [ "$latest" != "$wanted" ] || return 0
-    gh release edit "$wanted" --latest=true || true
+    if [ "$latest" = - ]; then
+      [ -z "$left_to_github" ]
+      return
+    fi
+    [ "$latest" != "$wanted" ] || return 0
+    [ -z "$wanted" ] || gh release edit "$wanted" --latest=true || true
   done
   return 1
 }
@@ -243,6 +262,7 @@ update() {
   gh release edit "$tag" --notes "$notes"
 }
 
+late=
 if gh release view "$tag" > /dev/null 2>&1; then
   # Rebuild of the same commit (e.g. with another TeX Live version)
   update
@@ -252,6 +272,7 @@ else
   create_flags=(${flags[@]+"${flags[@]}"})
   if [ "${#flags[@]}" -eq 0 ] && is_superseded; then
     create_flags=(--latest=false)
+    late=true
   fi
   if ! gh release create "$tag" "$asset" \
     --target "$SHA" \
@@ -270,6 +291,9 @@ settle_title || echo "::warning title=Release title not updated::The PDF" \
   "see the step's log."
 if [ "${PRERELEASE_ON_ERRORS:-}" = true ]; then
   settle_flags
+  # The newer build may have become a prerelease since this job looked, before
+  # this release was there to take its place
+  [ -z "$late" ] || is_superseded || moved_latest=true
   settle_latest || warn_latest
 fi
 
