@@ -38,6 +38,8 @@ touch doc.pdf
 #
 # Set in a scenario:
 #   CREATE_FAILS  `create` fails
+#   DRAFT         another job is still uploading to a draft with this tag, which
+#                 only `gh release` commands find
 #   LATEST_FAILS  `edit --latest=true` fails
 #   TITLE_FAILS   `view` or `edit` of the title fails
 #   THEN          another job leaves this release after the first call that
@@ -188,6 +190,11 @@ case "$*" in
       | answer latest
     exit
     ;;
+  "api repos/$GITHUB_REPOSITORY/releases/tags/"*)
+    # Only published releases, unlike `gh release view`
+    [ -e "$(file "${2##*/}")" ] || exit 1
+    exit
+    ;;
   "api --paginate repos/$GITHUB_REPOSITORY/releases?per_page=100 "*)
     all | answer releases
     exit
@@ -227,6 +234,7 @@ case "$*" in
 esac
 case "$1 $2" in
   "release view")
+    [ -e "$state" ] || [ -z "${DRAFT:-}" ] || exit 0
     [ -e "$state" ] || exit 1
     case "$*" in
       *isPrerelease*) jq -r "$(option --jq "$@")" "$state" ;;
@@ -374,7 +382,7 @@ commit="[$short](https://github.com/owner/repo/commit/$SHA)"
 notes="Compiled from main at $commit using TeX Live 2026."
 build="Build $short (2024-03-05)"
 title="doc: $build"
-view=$(line release view "$tag")
+view=$(line api "repos/owner/repo/releases/tags/$tag")
 create=$(line release create "$tag" doc.pdf --target "$SHA" \
   --title "$title" --notes "$notes")
 latest=$(line api repos/owner/repo/releases/latest)
@@ -419,6 +427,12 @@ OTHER=doc.tex OTHER_AT=3 run_case race 0
 expect_log race "$view" "$latest" "$create" "$view" "$upload" "$edit" \
   "$read_title"
 expect_output race "${outputs[@]}"
+
+# Another job's release is still a draft: this job makes its own, and never
+# changes that one
+DRAFT=1 run_case other-draft 0
+expect_log other-draft "$view" "$latest" "$create" "$read_title"
+expect_output other-draft "${outputs[@]}"
 
 # Create fails and the release still does not exist: a real failure
 CREATE_FAILS=1 run_case create-failure 1

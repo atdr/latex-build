@@ -275,8 +275,16 @@ update() {
   gh release edit "$tag" --notes "$notes"
 }
 
+# Whether the release is published. `gh release view` finds drafts as well, and
+# `gh release create` keeps the release a draft while it uploads the PDF. A job
+# that changed another one's draft would decide about "Latest" before that
+# release can be the latest, and GitHub's choice on publishing it would stay.
+is_published() {
+  gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" > /dev/null 2>&1
+}
+
 late=
-if gh release view "$tag" > /dev/null 2>&1; then
+if is_published; then
   # Rebuild of the same commit (e.g. with another TeX Live version)
   update
 else
@@ -292,9 +300,10 @@ else
     --title "$title" \
     --notes "$notes" ${create_flags[@]+"${create_flags[@]}"}; then
     # Two runs on one commit (a push and a manual run, which callers queue
-    # apart) can both find no release; the second create then fails. Update
-    # the release the other run made rather than failing the build.
-    gh release view "$tag" > /dev/null 2>&1 || exit 1
+    # apart) or two documents' jobs can both find no release; the second
+    # create then fails, and gh deletes its draft. Update the release the
+    # other one made rather than failing the build.
+    is_published || exit 1
     update
   fi
 fi
