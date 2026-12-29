@@ -171,6 +171,9 @@ branch=${BRANCH:-$MAIN_SHA}
 position() {
   tr ' ' '\n' <<< "$branch" | grep -n "^$1" | cut -d: -f1
 }
+on_branch() {
+  [[ " $branch" == *" $1"* ]]
+}
 
 point "$@"
 case "$*" in
@@ -199,6 +202,10 @@ case "$*" in
     ;;
   "api repos/$GITHUB_REPOSITORY/compare/$SHA...refs/tags/build-"*)
     head=${2##*build-}
+    if ! on_branch "$SHA" || ! on_branch "$head"; then
+      echo '{"status": "diverged"}' | answer compare
+      exit
+    fi
     jq -n --argjson base "$(position "$SHA")" \
       --argjson head "$(position "$head")" '{status:
         (if $head < $base then "ahead" elif $head == $base then "identical"
@@ -207,7 +214,9 @@ case "$*" in
     ;;
   "api repos/$GITHUB_REPOSITORY/compare/$SHA...refs/heads/"*)
     # COMPARE is the answer for SHA's own job; the rest goes by the branch
-    if [ -z "${COMPARE:-}" ] && [ -n "${BRANCH:-}" ]; then
+    if [ -z "${COMPARE:-}" ] && ! on_branch "$SHA"; then
+      COMPARE='{"status": "diverged", "ahead_by": 1, "commits": []}'
+    elif [ -z "${COMPARE:-}" ] && [ -n "${BRANCH:-}" ]; then
       ahead=$(($(position "$SHA") - 1))
       COMPARE=$(jq -n --argjson ahead "$ahead" '{ahead_by: $ahead,
         status: (if $ahead == 0 then "identical" else "ahead" end),
@@ -668,6 +677,14 @@ for option in true false; do
   RELEASE='' OTHERS=$(jq -c '.tag_name = "v1.0"' <<< "$newer") \
     LATEST=v1.0 BRANCH="$next $SHA" run_case "after person $option" 0
   expect_changes "after person $option" "$create"
+  # A build of a commit that a force push took off the branch does not
+  # replace one that is still on it, but the other way round it does
+  RELEASE='' OTHERS=$newer LATEST="build-${next::7}" BRANCH="$next" \
+    run_case "discarded $option" 0
+  expect_changes "discarded $option" "$late"
+  RELEASE='' OTHERS=$newer LATEST="build-${next::7}" BRANCH="$SHA" \
+    run_case "after discarded $option" 0
+  expect_changes "after discarded $option" "$create"
   RELEASE='' OTHERS="$clean
 $(build "$next" true doc "$errors")" LATEST=build-1111111 \
     BRANCH="$next $BRANCH" run_case "after errors $option" 0
@@ -751,6 +768,10 @@ WARNING="compiled with errors" OTHER=doc.tex OTHER_SHA=$next \
   OTHER_WARNING='' meanwhile "newer build" "$new_tag"
 WARNING="compiled with errors" OTHER=doc.tex OTHER_SHA=$next \
   meanwhile "newer build with errors" build-1111111
+# The newer build is the latest, and both are rebuilt with errors
+OTHERS="$clean
+$(build "$next" false doc "")" LATEST=$new_tag OTHER=doc.tex OTHER_SHA=$next \
+  WARNING="compiled with errors" meanwhile "both rebuilt" build-1111111
 # This job is late, and the newer build becomes a prerelease meanwhile
 RELEASE='' OTHERS="$clean
 $(build "$next" false doc "")" LATEST=$new_tag WARNING='' OTHER=doc.tex \

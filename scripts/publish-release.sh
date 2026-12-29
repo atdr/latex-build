@@ -78,8 +78,10 @@ warn_latest() {
     "release may not be the newest build without errors; see the step's log."
 }
 
-# Whether the latest release is a build of a commit that follows SHA. After a
-# failed lookup the answer is no, which leaves the choice to GitHub.
+# Whether the latest release is one of the workflow's that a build of SHA must
+# not replace: its commit follows SHA, or SHA is no longer on the branch, as
+# after a force push. After a failed lookup the answer is no, which leaves the
+# choice to GitHub.
 is_superseded() {
   local latest status
   if ! latest=$(latest_build); then
@@ -93,7 +95,14 @@ is_superseded() {
     warn_latest
     return 1
   fi
-  [ "$status" = ahead ]
+  [ "$status" != ahead ] || return 0
+  if ! status=$(gh api \
+    "repos/$GITHUB_REPOSITORY/compare/$SHA...refs/heads/$GITHUB_REF_NAME" \
+    --jq .status); then
+    warn_latest
+    return 1
+  fi
+  [ "$status" != ahead ] && [ "$status" != identical ]
 }
 
 # newest_clean [TAG]: prints the tag of the workflow's release, other than
@@ -162,6 +171,10 @@ demote() {
     fi
   fi
   gh release edit "$tag" --prerelease --latest=false
+  # Another job may have made this release the latest since the first lookup
+  if [ -z "$moved_latest" ]; then
+    [ "$(latest_build)" = "$latest" ] || moved_latest=true
+  fi
 }
 
 # Makes the newest clean build the latest release, if this job moved "Latest"
