@@ -8,6 +8,7 @@
 #
 # With PRERELEASE_ON_ERRORS=true, a release holding a PDF that compiled with
 # errors (WARNING is set) is a prerelease, which GitHub never makes "Latest".
+# Where that release was "Latest", the newest clean build takes its place.
 set -euo pipefail
 
 document=$(basename "$ROOT_FILE" .tex)
@@ -51,6 +52,155 @@ is_newest() {
         and .message == "chore: update TeX Live package list")'
 }
 
+# Prints the tag of the latest release if this workflow made it, "-" if
+# someone else did, and nothing if there is none (404).
+latest_build() {
+  local err found
+  err=$(mktemp)
+  if ! found=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq '
+    if (.tag_name | test("^build-[0-9a-f]{7}$"))
+      and .author.login == "github-actions[bot]"
+    then .tag_name else "-" end' 2> "$err"); then
+    # gh prints the body of a failed answer too
+    found=
+    if ! grep -q 'HTTP 404' "$err"; then
+      cat "$err" >&2
+      rm -f "$err"
+      return 1
+    fi
+  fi
+  rm -f "$err"
+  echo "$found"
+}
+
+warn_latest() {
+  echo "::warning title=Latest release not checked::The repository's latest" \
+    "release may not be the newest build without errors; see the step's log."
+}
+
+# Whether the latest release is one of the workflow's that a build of SHA must
+# not replace: its commit follows SHA, or SHA is no longer on the branch, as
+# after a force push. After a failed lookup the answer is no, which leaves the
+# choice to GitHub.
+is_superseded() {
+  local latest status
+  if ! latest=$(latest_build); then
+    warn_latest
+    return 1
+  fi
+  [[ $latest == build-* ]] || return
+  if ! status=$(gh api \
+    "repos/$GITHUB_REPOSITORY/compare/$SHA...refs/tags/$latest" \
+    --jq .status); then
+    warn_latest
+    return 1
+  fi
+  [ "$status" != ahead ] || return 0
+  if ! status=$(gh api \
+    "repos/$GITHUB_REPOSITORY/compare/$SHA...refs/heads/$GITHUB_REF_NAME" \
+    --jq .status); then
+    warn_latest
+    return 1
+  fi
+  [ "$status" != ahead ] && [ "$status" != identical ]
+}
+
+# newest_clean [TAG]: prints the tag of the workflow's release, other than
+# TAG, that is the newest clean build, or nothing if there is none.
+#
+# Newest goes by the order of the branch's commits, read from the API since
+# the checkout holds only one. A release's own dates do not give it: a rebuild
+# publishes an old commit late, and commits can share a date. The notes are
+# read too, as a build with errors is an ordinary release, with no label, if
+# it was published before the caller set prerelease_on_errors. Not those of
+# this job's own release, whose flag is settled: they can be another run's.
+newest_clean() {
+  local tags commits found page
+  tags=$(gh api --paginate \
+    "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq ".[]
+      | select((.tag_name | test(\"^build-[0-9a-f]{7}\$\"))
+        and .tag_name != \"${1:-}\"
+        and .author.login == \"github-actions[bot]\"
+        and (.draft or .prerelease | not)
+        and any(.assets[]; .state == \"uploaded\"
+          and (.name | endswith(\".pdf\")))
+        and all(.assets[]; .label // \"\" | endswith(\"$suffix\") | not)
+        and (.tag_name == \"$tag\"
+          or (.body // \"\" | contains(\"⚠️\") | not)))
+      | .tag_name") || return
+  [ -n "$tags" ] || return 0
+  # The limit is for a branch that was rewritten and has none of them. Beyond
+  # it the answer is not known, so that counts as a failed lookup.
+  for page in {1..10}; do
+    commits=$(gh api -X GET "repos/$GITHUB_REPOSITORY/commits" \
+      -f "sha=refs/heads/$GITHUB_REF_NAME" -F per_page=100 \
+      -F "page=$page" --jq '.[] | "build-\(.sha[:7])"') || return
+    found=$(awk 'NR == FNR { clean[$0]; next } $0 in clean { print; exit }' \
+      <(echo "$tags") <(echo "$commits"))
+    if [ -n "$found" ]; then
+      echo "$found"
+      return
+    fi
+    [ "$(wc -l <<< "$commits")" -eq 100 ] || return 0
+  done
+  return 1
+}
+
+# Whether this job took "Latest" from a release or gave it to one, and whether
+# it did so without being able to choose the next one
+moved_latest=
+left_to_github=
+
+# Makes the release a prerelease. If it is the latest one, GitHub would choose
+# another, not always the newest, so the newest clean one is made the latest
+# first. A latest release that is not this one is left alone. If it becomes the
+# latest during the lookups, that holds only for one the workflow did not make:
+# a person's choice of a build looks the same as another job's, which may be
+# out of date, so settle_latest replaces it with the newest clean one.
+demote() {
+  local latest wanted
+  if ! latest=$(latest_build); then
+    warn_latest
+  elif [ "$latest" = "$tag" ]; then
+    moved_latest=true
+    # settle_latest tries again if this fails
+    if ! wanted=$(newest_clean "$tag") || ! latest=$(latest_build); then
+      left_to_github=true
+    elif [ -n "$wanted" ] && [ "$latest" = "$tag" ]; then
+      gh release edit "$wanted" --latest=true || left_to_github=true
+    fi
+  fi
+  gh release edit "$tag" --prerelease --latest=false
+  # Another job may have made this release the latest since the first lookup
+  if [ -z "$moved_latest" ]; then
+    [ "$(latest_build)" = "$latest" ] || moved_latest=true
+  fi
+}
+
+# Makes the newest clean build the latest release, if this job moved "Latest"
+# at all. Another job may since have published a newer one, changed this
+# release's flag or pruned the one chosen, so it looks again after each
+# change: whichever job is last leaves it right. A release that someone else
+# made the latest meanwhile stays, but it may be GitHub's choice if this job
+# could not make one. Fails if "Latest" may be wrong, also where it is a build
+# with errors from before the caller set prerelease_on_errors and no clean one
+# can replace it.
+settle_latest() {
+  local latest wanted
+  [ -n "$moved_latest" ] || return 0
+  for _ in {1..5}; do
+    wanted=$(newest_clean) || return
+    latest=$(latest_build) || return
+    if [ "$latest" = - ]; then
+      [ -z "$left_to_github" ]
+      return
+    fi
+    [ "$latest" != "$wanted" ] || return 0
+    [ -z "$wanted" ] || gh release edit "$wanted" --latest=true || true
+  done
+  return 1
+}
+
 # Makes the release a prerelease if any PDF in it has errors, and an ordinary
 # one if none has. Other documents' jobs may do the same at the same time, so
 # it looks again after each change: whichever job is last leaves it right.
@@ -62,13 +212,14 @@ settle_flags() {
         | endswith(\"$suffix\")))\"")
     case $state in
       "false true")
-        gh release edit "$tag" --prerelease --latest=false
+        demote
         ;;
       "true false")
         # A failed lookup ends the script while the release is still a
         # prerelease, so running the job again can still make it the latest
         newest=$(is_newest)
         gh release edit "$tag" --prerelease=false "--latest=$newest"
+        [ "$newest" != true ] || moved_latest=true
         ;;
       *) return ;;
     esac
@@ -119,30 +270,54 @@ settle_title() {
 
 update() {
   # Before the upload, so the latest release never holds a PDF with errors
-  [ "${#flags[@]}" -eq 0 ] \
-    || gh release edit "$tag" --prerelease --latest=false
+  [ "${#flags[@]}" -eq 0 ] || demote
   gh release upload "$tag" "$asset" --clobber
   gh release edit "$tag" --notes "$notes"
 }
 
-if gh release view "$tag" > /dev/null 2>&1; then
+# Whether the release is published. `gh release view` finds drafts as well, and
+# `gh release create` keeps the release a draft while it uploads the PDF. A job
+# that changed another one's draft would decide about "Latest" before that
+# release can be the latest, and GitHub's choice on publishing it would stay.
+is_published() {
+  gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" > /dev/null 2>&1
+}
+
+late=
+if is_published; then
   # Rebuild of the same commit (e.g. with another TeX Live version)
   update
-elif ! gh release create "$tag" "$asset" \
-  --target "$SHA" \
-  --title "$title" \
-  --notes "$notes" ${flags[@]+"${flags[@]}"}; then
-  # Two runs on one commit (a push and a manual run, which callers queue
-  # apart) can both find no release; the second create then fails. Update
-  # the release the other run made rather than failing the build.
-  gh release view "$tag" > /dev/null 2>&1 || exit 1
-  update
+else
+  # A new release becomes the latest unless told otherwise, even one for an
+  # older commit, as in a slow build or a rerun
+  create_flags=(${flags[@]+"${flags[@]}"})
+  if [ "${#flags[@]}" -eq 0 ] && is_superseded; then
+    create_flags=(--latest=false)
+    late=true
+  fi
+  if ! gh release create "$tag" "$asset" \
+    --target "$SHA" \
+    --title "$title" \
+    --notes "$notes" ${create_flags[@]+"${create_flags[@]}"}; then
+    # Two runs on one commit (a push and a manual run, which callers queue
+    # apart) or two documents' jobs can both find no release; the second
+    # create then fails, and gh deletes its draft. Update the release the
+    # other one made rather than failing the build.
+    is_published || exit 1
+    update
+  fi
 fi
 # The PDF is published by now, so a wrong title is not worth failing for
 settle_title || echo "::warning title=Release title not updated::The PDF" \
   "is published, but the title of $tag may not name every document in it;" \
   "see the step's log."
-[ "${PRERELEASE_ON_ERRORS:-}" != true ] || settle_flags
+if [ "${PRERELEASE_ON_ERRORS:-}" = true ]; then
+  settle_flags
+  # The newer build may have become a prerelease since this job looked, before
+  # this release was there to take its place
+  [ -z "$late" ] || is_superseded || moved_latest=true
+  settle_latest || warn_latest
+fi
 
 {
   echo "release_tag=$tag"
