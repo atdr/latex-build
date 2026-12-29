@@ -13,7 +13,7 @@ concurrency:
 
 jobs:
   dependabot:
-    uses: atdr/github-boilerplate/.github/workflows/dependabot-auto-merge.yml@04bcb333729dd7962a6a296959e7b235b149ea35 # v1.6.0
+    uses: atdr/github-boilerplate/.github/workflows/dependabot-auto-merge.yml@d38500960c1bd1a280d2682cfb79039a0b1a2c16 # v2.1.0
     permissions:
       contents: write
       pull-requests: write
