@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.6.0](https://github.com/atdr/latex-build/compare/v1.5.0...v1.6.0) (2027-01-02)
+
+
+### Features
+
+* name the documents in release titles ([#107](https://github.com/atdr/latex-build/issues/107)) ([0228e23](https://github.com/atdr/latex-build/commit/0228e23ab12d52656381838762841dcb268abb49))
+
+
+### Bug Fixes
+
+* correct the package list's pull request link for branch names with # or % ([#106](https://github.com/atdr/latex-build/issues/106)) ([6aa4a8b](https://github.com/atdr/latex-build/commit/6aa4a8b0bbc40d4f11708d5a7f71ec2f803ba5a5))
+* do not publish an old PDF from the repository when the build makes none ([#118](https://github.com/atdr/latex-build/issues/118)) ([89fcc20](https://github.com/atdr/latex-build/commit/89fcc208725da254ef24b2c8a9b74ff9a9066640))
+* install Metafont when a document uses a font that needs it, such as bbm ([#108](https://github.com/atdr/latex-build/issues/108)) ([a5947c4](https://github.com/atdr/latex-build/commit/a5947c40f590c778620488e7d58de460e697d2c0))
+* put the PDF at the root when a .latexmkrc sets an output directory ([#119](https://github.com/atdr/latex-build/issues/119)) ([0cbe8ff](https://github.com/atdr/latex-build/commit/0cbe8ff6106ae0583a7a5df6b81bcac8b8a5bd96))
+
 ## [1.5.0](https://github.com/atdr/latex-build/compare/v1.4.0...v1.5.0) (2026-12-28)
 
 
